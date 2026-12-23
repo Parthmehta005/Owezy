@@ -26,7 +26,7 @@ v1 is live on prod and the M8 redesign is finished and checked on the owner's ph
 
 ## Next steps
 
-Each item is sized for one cloud session and one small PR on a `claude/...` branch. M9 needs the owner's go-ahead first (see Blockers).
+Each item is sized for one cloud session and one small PR on a `claude/...` branch. M9 is approved (2026-12-23), so start at item 1.
 
 1. M9: migration for payments (table or payment kind of expense) + RPCs + RLS + pgTAP tests + regenerated types. Writing is possible without secrets; running `db:push`/`db:test` needs `SUPABASE_DEV_DB_URL`.
 2. M9: `core/` balances, pairwise debts and simplify include payments, with unit tests (including "settling everything brings all to zero"). Fully testable in the cloud.
@@ -38,7 +38,7 @@ Each item is sized for one cloud session and one small PR on a `claude/...` bran
 
 ## Blockers / needs owner
 
-- **Go-ahead for M9.** ROADMAP.md says each v2 milestone starts only after the owner's go-ahead. TODO(Parth): write "M9 approved" here (or pick a different milestone) so cloud sessions can start.
+- ~~Go-ahead for M9~~ **M9 approved by Parth, 2026-12-23.** Cloud sessions may build M9 in small PRs on claude/ branches. Parth merges. No prod migrations or prod deploys.
 - **Cloud environment secrets.** Cloud sessions have no `web/.env*.local`. Without `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_DEV_DB_URL` (dev project only, never prod) they can't run `build`, `db:test` or e2e. TODO(Parth): decide whether to add the dev-project values to the cloud environment config.
 - **Owner-only checks (from ROADMAP "Open follow-ups"):** iPhone home-screen check; Lighthouse mobile on the live site after M8.
 - **Prod.** Any prod migration (`db:push:prod`) or Vercel production change waits for the owner.
