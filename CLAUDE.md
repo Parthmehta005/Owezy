@@ -62,3 +62,50 @@ Key invariants:
 - Work one milestone at a time, only within its **Goal** and **Scope** in `ROADMAP.md`; wait for the owner's go-ahead before starting the next one.
 - Make **several small commits per milestone**, normally one per ROADMAP task. Each must stand alone (reviewable, revertable, bisectable), pass `lint`/`typecheck`/`test`, start with the milestone tag (`M2: ...`), and tick its ROADMAP task in the same commit. Tick REVIEW.md items as they are verified.
 - Automated database tests and migrations target the `owezy-dev` Supabase project only (no Docker); prod gets migrations only after they pass on dev, via `npm run db:push:prod` (dry run; `-- --apply` to apply; reads `web/.env.prod.local`). Never run tests or create test users against prod.
+
+## Autonomous cloud sessions
+
+These rules apply when Claude works on this repo unattended (e.g. a claude.ai/code cloud session started from the owner's phone). They add to the sections above; where they are stricter, they win.
+
+**What and why.** Owezy is a Splitwise-style expense splitter for Indian friend groups (INR, integer paise). It started as the Python CLI in the repo root and is now mainly the installable, mobile-first web app in `web/` (Next.js 16 + Supabase, hosted on Vercel). v1 (M1-M7) and the M8 redesign are done; the goal now is the v2 add-ons in `ROADMAP.md` (M9 settle up/UPI onward), one milestone at a time.
+
+**Run** (cloud sessions cannot open a real terminal UI or reach a browser on a phone, so mostly use the test commands):
+
+```bash
+pip install -r requirements.txt && python main.py     # Python CLI (interactive; needs a real terminal)
+cd web && npm ci && npm run dev                        # web app; needs NEXT_PUBLIC_SUPABASE_* env vars
+```
+
+**Test** (run from `web/` unless noted; all of these passed locally on 2026-12-23 with no secrets loaded, except where marked):
+
+```bash
+python -m unittest test_logic -v      # repo root: 32 Python tests
+npm ci                                # once per session
+npm run lint
+npm run typecheck
+npm test                              # Vitest: 199 unit tests, no env vars or network needed
+npm run build                         # NOT verified without env; src/lib/env.ts validates the Supabase vars
+npm run db:test                       # NOT verified here; needs SUPABASE_DEV_DB_URL (dev project)
+npm run test:e2e                      # NOT verified here; needs the dev Supabase vars, a browser
+                                      # (default channel is msedge; on Linux try PW_CHANNEL=chromium after
+                                      # `npx playwright install chromium webkit`) and creates temp users on dev
+```
+
+Minimum gate before any PR: `lint`, `typecheck`, `npm test` and the Python tests all pass. If a change touches the database or UI flows and you cannot run `db:test` / `test:e2e`, say so in the PR description.
+
+**Env vars** (names only; values live in the untracked `web/.env*.local` files and are never committed):
+- `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (listed in `web/.env.example`; needed for dev/build/e2e)
+- `SUPABASE_DEV_DB_URL` (db:push / db:reset / db:test / db:types on `owezy-dev`)
+- `SUPABASE_PROD_DB_URL` (prod migrations only; cloud sessions must never use it)
+- `VERCEL_AUTOMATION_BYPASS_SECRET`, `E2E_BASE_URL` (e2e against a Vercel preview); `PW_CHANNEL`, `CI` (optional)
+
+Cloud sessions will not have any of these unless the owner sets them in the cloud environment config. Never ask for them in chat, never write them to files, and never read or print `.env*` files.
+
+**Rules for working autonomously:**
+1. Never push to `main`. Work on a branch named `claude/<topic>` (e.g. `claude/m9-payments-migration`) and open a PR. Keep PRs small: ideally one ROADMAP task per PR, following the milestone commit style (`M9: ...`).
+2. Never commit secrets, `.env*` files, tokens, keys or database URLs. Check `git diff --staged` before every commit.
+3. Run the minimum test gate above before every PR, and report the results in the PR description.
+4. Stay inside the current milestone's Goal and Scope. Starting a new milestone needs the owner's go-ahead (see "Milestone workflow"); if it hasn't been recorded in `PROGRESS.md`, stop and ask there.
+5. Stop and add a note under **Blockers / needs owner** in `PROGRESS.md` (then end the session) when: a product or design decision needs the owner; secrets, credentials or owner-only steps (Google, Vercel, Supabase dashboards, domains) are needed; or anything is destructive or hard to undo: deleting data, `db:reset`, any prod migration (`db:push:prod`), prod deploys or Vercel production settings, anything involving real payments, or force-pushing / rewriting history.
+6. Never touch the prod Supabase project. New migrations are new files only; never edit one already pushed. Without `SUPABASE_DEV_DB_URL` you may write migrations and pgTAP tests but must say in the PR that they were not run.
+7. At the end of every session, update `PROGRESS.md`: Status, Percent complete, Done, Next steps and Blockers. Keep ROADMAP.md / REVIEW.md ticks in step with what was actually verified.
