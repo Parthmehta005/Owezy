@@ -32,7 +32,7 @@ Each item is sized for one cloud session and one small PR on a `claude/...` bran
 1. ~~M9: payments migration + RPCs + RLS + pgTAP tests + types.~~ Done, 2026-12-26.
 2. M9: `core/` balances, pairwise debts and simplify include payments, with unit tests (including "settling everything brings all to zero"). Fully testable in the cloud.
 3. M9: optional UPI ID on the user's profile (validated `name@bank`), editable in settings.
-4. M9: Settle up sheet from Balances (who pays whom, prefilled editable amount, date; optimistic with Undo). Also change the "is part of an expense, so they can't be removed" message in group settings, since a payment now blocks removal too.
+4. M9: Settle up sheet from Balances (who pays whom, prefilled editable amount, date; a warning before saving a likely duplicate; optimistic with Undo). Also change the "is part of an expense, so they can't be removed" message in group settings, since a payment now blocks removal too.
 5. M9: Pay with UPI deep link (`upi://pay` with payee, name, amount, note) + "Did the payment go through?" confirm step.
 6. M9: payment rows in the expense list (tap to edit/delete), summary and balances update at once.
 7. M9: Playwright on both engines (settle in full, partly, Undo, two people at once); then the M9 review in REVIEW.md.
@@ -41,8 +41,8 @@ Each item is sized for one cloud session and one small PR on a `claude/...` bran
 
 - ~~Go-ahead for M9~~ **M9 approved by Parth, 2026-12-23.** Cloud sessions may build M9 in small PRs on claude/ branches. Parth merges. No prod migrations or prod deploys.
 - **Cloud sessions can't run `db:push`, `db:test`, `db:types` or e2e**, because those open a direct Postgres connection, which cloud sessions don't support. Allowing the `owezy-dev` addresses in the network settings would not change that. Use `npm run db:test:local`. On 2026-12-26 the owner approved applying the two payments migrations to `owezy-dev` through the Supabase connector, recorded under their file versions, so `db:push` will find nothing to do. e2e still needs the owner's computer.
-- **Question for Parth, before M9 items 4 and 7:** if Rahul and Asha both record the same ₹700 at the same moment, both payments are saved and the balance goes ₹700 too far the other way. The database can't tell that from two real payments. Should the app warn when a similar payment was just recorded, or is seeing both in the list and deleting one enough?
-- **Small gap in expenses, found while writing payments (not changed):** `update_expense` skips its "changed by someone else" check if it is called with no version. The app always sends one, so users aren't affected. TODO(Parth): OK to fix in its own small migration?
+- ~~Duplicate payments~~ **Decided by Parth, 2026-12-26:** if a payment looks like one already recorded (same two people, amount and date), the Settle up sheet warns, for example "Asha already recorded ₹700 today", and still lets you save it.
+- ~~`update_expense` with no version~~ **Fix approved by Parth, 2026-12-26,** in its own PR. It skipped the "changed by someone else" check when called with no version. The app always sends one, so users weren't affected.
 - **Owner-only checks (from ROADMAP "Open follow-ups"):** iPhone home-screen check; Lighthouse mobile on the live site after M8.
 - **Prod.** Any prod migration (`db:push:prod`) or Vercel production change waits for the owner.
 - **M9 real-phone check:** the UPI link must be checked on a real Android phone (REVIEW.md M9).
