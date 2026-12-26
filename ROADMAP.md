@@ -261,7 +261,7 @@ All existing tests still pass (updated where the UI changed), and the mobile rul
 - [x] Migration: `payments` (or a payment kind of expense) + RPCs + RLS + pgTAP; types
 - [x] `core/`: balances, pairwise debts and simplify include payments (unit tests, including "settling everything brings all to zero")
 - [x] UPI ID on the user's profile (optional, validated `name@bank`), editable in settings
-- [ ] Settle up sheet from Balances: who pays whom, amount (prefilled, editable), date; a warning before saving a likely duplicate; optimistic with Undo
+- [x] Settle up sheet from Balances: who pays whom, amount (prefilled, editable), date; a warning before saving a likely duplicate; optimistic with Undo
 - [ ] Pay with UPI: deep link with payee, name, amount and note; "Did the payment go through?" confirm step
 - [ ] Payment rows in the list (tap to edit/delete); summary and balances update at once
 - [ ] Playwright on both engines: settle in full, settle partly, Undo, two people settling at once

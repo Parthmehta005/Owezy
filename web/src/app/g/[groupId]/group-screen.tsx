@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Pencil, Plus, ReceiptText, Settings } from "lucide-react";
 import { indiaDate } from "@/core/dates";
+import { formatRupees } from "@/core/money";
 import { AvatarColors } from "@/components/avatar";
 import { BalanceSummary } from "@/components/balance-summary";
 import { BalancesView } from "@/components/balances-view";
@@ -14,6 +15,7 @@ import { ExpenseSheet, draftFromExpense, newDraft, type ExpenseDraft } from "@/c
 import { GroupSwitcher } from "@/components/group-switcher";
 import { MembersButton } from "@/components/members-button";
 import { PullToRefresh } from "@/components/pull-to-refresh";
+import { SettleSheet } from "@/components/settle-sheet";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { groupKeys, type GroupBundle } from "@/lib/data/bundle";
@@ -27,10 +29,12 @@ import {
   useUpdateExpense,
   type NewExpense,
 } from "@/lib/data/expense-mutations";
-import { debtLines, groupBalances, mySummary, rawDebts, simplifiedDebts } from "@/lib/balances-view";
+import { savingPayments, useCreatePayment, useDeletePayment, type NewPayment } from "@/lib/data/payment-mutations";
+import { debtLines, groupBalances, mySummary, rawDebts, simplifiedDebts, type DebtLine } from "@/lib/balances-view";
 import type { GroupSummary } from "@/lib/data/groups";
 import { useGroupBundle } from "@/lib/data/use-group-bundle";
 import { draftToResume, removeDraft, saveDraft, useDrafts } from "@/lib/expense-drafts";
+import { paymentText, settleDraft, type SettleDraft } from "@/lib/settle";
 
 export function GroupScreen({
   groupId,
@@ -50,6 +54,8 @@ export function GroupScreen({
   const updateExpense = useUpdateExpense(groupId);
   const deleteExpense = useDeleteExpense(groupId);
   const restoreExpense = useRestoreExpense(groupId);
+  const createPayment = useCreatePayment(groupId);
+  const deletePayment = useDeletePayment(groupId);
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
   const [today] = useState(() => indiaDate(new Date()));
@@ -61,6 +67,13 @@ export function GroupScreen({
   const keyboardPrimer = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState("expenses");
   const [simplify, setSimplify] = useState(false);
+  const [settleOpen, setSettleOpen] = useState(false);
+  const [settling, setSettling] = useState<SettleDraft | null>(null);
+  // Whether a sheet is open at the moment a slow save fails.
+  const sheetInUse = useRef(false);
+  useEffect(() => {
+    sheetInUse.current = sheetOpen || settleOpen;
+  }, [sheetOpen, settleOpen]);
   const view = useMemo(() => {
     if (!bundle) return null;
     const balances = groupBalances(bundle);
@@ -168,6 +181,59 @@ export function GroupScreen({
     });
   }
 
+  function openSettle(d: SettleDraft) {
+    setNotice(null);
+    setSettling(d);
+    setSettleOpen(true);
+  }
+
+  function startSettling(line: DebtLine) {
+    // A day may have passed since the screen opened, so ask for today again.
+    openSettle(settleDraft(line, indiaDate(new Date())));
+    // Someone may have recorded this already: get their payment in time to warn.
+    if (savingPayments(queryClient, groupId) === 0) void refetch();
+  }
+
+  function recordPayment(payment: NewPayment, typed: SettleDraft) {
+    setSettleOpen(false);
+    const name = (id: string) => bundle?.members.find((m) => m.id === id)?.displayName ?? "Someone";
+    const what = `${paymentText(payment, bundle?.meId ?? null, name)} ${formatRupees(payment.amountPaise)}`;
+    const saving = createPayment.mutateAsync(payment);
+    toast(what, {
+      id: payment.id,
+      duration: 6000,
+      action: {
+        label: "Undo",
+        onClick: async () => {
+          // Wait for the save to land first, or it could arrive after the undo.
+          try {
+            await saving;
+          } catch {
+            return; // it was never saved
+          }
+          deletePayment.mutateAsync(payment.id).catch((error) => toast.error(`Couldn't undo "${what}". ${saveErrorMessage(error)}`));
+        },
+      },
+    });
+    saving.catch((error) => {
+      // The refetch after a failure may show that it was saved after all, and only the answer got lost.
+      const latest = queryClient.getQueryData<GroupBundle | null>(groupKeys.bundle(groupId));
+      if (latest?.payments?.some((p) => p.id === payment.id)) return;
+      toast.dismiss(payment.id);
+      const reason = saveErrorMessage(error);
+      const retry = () =>
+        openSettle({
+          ...typed,
+          error: `Not saved: ${reason} Your details are below; tap Save to try again.`,
+          attempt: (typed.attempt ?? 0) + 1,
+        });
+      // Don't replace a sheet they've opened since; offer it instead.
+      if (sheetInUse.current) {
+        toast.error(`Not saved: "${what}". ${reason}`, { duration: Infinity, action: { label: "Open", onClick: retry } });
+      } else retry();
+    });
+  }
+
   const resumable = draftToResume(drafts);
 
   // A refresh found the group gone for this user (e.g. they left on another device).
@@ -247,6 +313,7 @@ export function GroupScreen({
               simplify={simplify}
               onSimplifyChange={setSimplify}
               members={bundle.members}
+              onSettle={bundle.payments ? startSettling : undefined}
             />
           </TabsContent>
         </Tabs>
@@ -302,6 +369,20 @@ export function GroupScreen({
           onDelete={remove}
           onDraftChange={keepDraft}
           onDiscard={discard}
+        />
+      )}
+      {settling && (
+        <SettleSheet
+          open={settleOpen}
+          onClose={() => setSettleOpen(false)}
+          draft={settling}
+          members={bundle.members}
+          meId={bundle.meId}
+          payments={bundle.payments ?? []}
+          owedPaise={
+            (simplify ? view?.simplified : view?.raw)?.find((l) => l.from === settling.from && l.to === settling.to)?.amountPaise ?? 0
+          }
+          onSave={recordPayment}
         />
       )}
     </AvatarColors>

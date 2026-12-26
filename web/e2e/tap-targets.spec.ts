@@ -86,6 +86,12 @@ test("every tap target is at least 44px tall", async ({ browser }, testInfo) => 
   await page.getByRole("tab", { name: "Balances" }).click();
   await page.getByRole("switch", { name: /Simplify/ }).click();
   await check(page, "balances, simplified");
+  await page.getByRole("button", { name: /^Settle up:/ }).first().click();
+  await page.getByRole("dialog").waitFor();
+  await page.waitForTimeout(500);
+  await check(page, "settle up sheet");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
   await page.getByRole("tab", { name: "Expenses" }).click();
   await page.getByTestId("expense-row").first().getByRole("button").click();
   await page.getByRole("dialog").waitFor();

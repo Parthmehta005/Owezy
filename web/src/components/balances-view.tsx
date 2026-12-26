@@ -12,7 +12,7 @@ import type { BundleMember } from "@/lib/data/bundle";
  * The Balances tab (design A, the owner's choice): the Simplify switch on top,
  * then "You and each person" as cards with Pay / Remind, then "Between
  * others". With Simplify on, both sections show the fewest payments instead
- * of the raw debts.
+ * of the raw debts. Tapping a row (or Pay) opens Settle up for it.
  */
 export function BalancesView({
   raw,
@@ -20,12 +20,15 @@ export function BalancesView({
   simplify,
   onSimplifyChange,
   members,
+  onSettle,
 }: {
   raw: DebtLine[];
   simplified: DebtLine[];
   simplify: boolean;
   onSimplifyChange: (on: boolean) => void;
   members: BundleMember[];
+  /** Undefined while the database can't store payments: rows then only show the debt. */
+  onSettle?: (line: DebtLine) => void;
 }) {
   if (raw.length === 0) {
     return (
@@ -83,6 +86,7 @@ export function BalancesView({
               const youOwe = l.tone === "negative";
               const other = byId.get(youOwe ? l.to : l.from);
               const otherName = other?.displayName ?? "Someone";
+              const canPay = youOwe && onSettle !== undefined;
               return (
                 <li
                   key={`${l.from}-${l.to}`}
@@ -90,8 +94,9 @@ export function BalancesView({
                   data-from={name(l.from)}
                   data-to={name(l.to)}
                   data-amount={formatRupees(l.amountPaise)}
-                  className="flex items-center gap-3 rounded-2xl bg-card py-2 pr-2 pl-4"
+                  className="relative flex items-center gap-3 rounded-2xl bg-card py-2 pr-2 pl-4"
                 >
+                  {onSettle && <SettleRowButton line={l} onSettle={onSettle} className="rounded-2xl" />}
                   {other && <Avatar id={other.id} name={other.displayName} photoUrl={other.avatarUrl} />}
                   <div className="min-w-0 flex-1 py-1">
                     <p className="truncate font-bold">{otherName}</p>
@@ -103,19 +108,20 @@ export function BalancesView({
                     <p className={cn("pr-2 text-lg font-extrabold tabular-nums", youOwe ? "text-negative" : "text-positive")}>
                       {formatRupees(l.amountPaise)}
                     </p>
-                    {/* A small pill, under the amount. The button itself is 44px tall for thumbs.
-                        Wired to UPI apps and reminders in M9; for now it says so. */}
+                    {/* A small pill, under the amount. The button itself is 44px tall for thumbs,
+                        and sits above the row's own button. Reminders aren't built yet, and say so. */}
                     <button
                       type="button"
-                      aria-label={`${youOwe ? `Pay ${otherName}` : `Remind ${otherName}`} (coming soon)`}
-                      onClick={() =>
+                      aria-label={canPay ? `Pay ${otherName}` : `${youOwe ? "Pay" : "Remind"} ${otherName} (coming soon)`}
+                      onClick={() => {
+                        if (canPay) return onSettle(l);
                         toast(youOwe ? "Paying with GPay, Paytm or PhonePe is coming soon." : "Reminders are coming soon.", {
                           description: youOwe
                             ? `You'll be able to pay ${otherName} ${formatRupees(l.amountPaise)} straight from here.`
                             : `You'll be able to nudge ${otherName} about ${formatRupees(l.amountPaise)}.`,
-                        })
-                      }
-                      className="flex min-h-11 items-center px-1"
+                        });
+                      }}
+                      className="relative flex min-h-11 items-center px-1"
                     >
                       <span
                         className={cn(
@@ -151,8 +157,9 @@ export function BalancesView({
                   data-from={name(l.from)}
                   data-to={name(l.to)}
                   data-amount={formatRupees(l.amountPaise)}
-                  className="flex min-h-14 items-center gap-3 py-2"
+                  className="relative flex min-h-14 items-center gap-3 py-2"
                 >
+                  {onSettle && <SettleRowButton line={l} onSettle={onSettle} className="-inset-x-4" />}
                   <span className="flex shrink-0">
                     {from && <Avatar id={from.id} name={from.displayName} photoUrl={from.avatarUrl} size="xs" />}
                     {to && (
@@ -168,5 +175,17 @@ export function BalancesView({
         </section>
       )}
     </section>
+  );
+}
+
+/** The whole row as one button, laid over it (a row can't be a button itself: it has Pay or Remind inside). */
+function SettleRowButton({ line, onSettle, className }: { line: DebtLine; onSettle: (line: DebtLine) => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={`Settle up: ${line.text} ${formatRupees(line.amountPaise)}`}
+      onClick={() => onSettle(line)}
+      className={cn("absolute inset-0 outline-none focus-visible:ring-3 focus-visible:ring-ring/50", className)}
+    />
   );
 }

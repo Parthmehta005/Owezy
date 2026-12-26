@@ -78,7 +78,7 @@ export async function addMembers(_prev: SettingsState, form: FormData): Promise<
   return { ok: names.length === 1 ? `Added ${names[0]}` : `Added ${names.length} people` };
 }
 
-/** Remove a placeholder. The database refuses if any expense uses them. */
+/** Remove a placeholder. The database refuses if any expense or payment uses them. */
 export async function removeMember(_prev: SettingsState, form: FormData): Promise<SettingsState> {
   const groupId = field(form, "group_id");
   const memberId = field(form, "member_id");
@@ -93,7 +93,7 @@ export async function removeMember(_prev: SettingsState, form: FormData): Promis
     .is("user_id", null)
     .select("id");
   if (error?.code === "23503") {
-    return { error: `${name} is part of an expense, so they can't be removed.` };
+    return { error: `${name} is part of an expense or payment, so they can't be removed.` };
   }
   if (error || !data?.length) return { error: `Couldn't remove ${name}. Please try again.` };
   refresh();

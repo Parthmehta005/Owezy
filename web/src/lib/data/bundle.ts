@@ -1,12 +1,13 @@
 /**
  * Everything the group screen needs, in one round of queries: the group,
- * its members (in member order) and its live expenses with their shares.
+ * its members (in member order), its live expenses with their shares and its
+ * live payments.
  * Works with either Supabase client, so the server can render the first
  * paint and the browser can refresh it. RLS limits it to the user's groups.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Paise } from "@/core/money";
-import type { Shares } from "@/core/types";
+import type { Payment, Shares } from "@/core/types";
 import type { Database } from "@/lib/supabase/types";
 
 export interface BundleMember {
@@ -34,6 +35,19 @@ export interface BundleExpense {
   pending?: boolean;
 }
 
+/** Money one member (`from`) paid another (`to`) to settle up. */
+export interface BundlePayment extends Payment {
+  id: string;
+  /** The day it was paid, "YYYY-MM-DD". */
+  date: string;
+  createdAt: string;
+  version: number;
+  /** The member who recorded it; null if they have left the group. */
+  recordedBy: string | null;
+  /** Shown before the server has confirmed it (optimistic update). Client-only. */
+  pending?: boolean;
+}
+
 export interface GroupBundle {
   group: { id: string; name: string };
   members: BundleMember[];
@@ -41,7 +55,16 @@ export interface GroupBundle {
   meId: string | null;
   /** Newest date first, then newest added first. Deleted expenses excluded. */
   expenses: BundleExpense[];
+  /**
+   * Newest date first, then newest added first. Deleted payments excluded.
+   * Null if this database has no payments table yet (the live site can be
+   * deployed before its migrations are applied): settling up is then hidden.
+   */
+  payments: BundlePayment[] | null;
 }
+
+/** PostgREST's (or Postgres's) way of saying the table doesn't exist. */
+const NO_SUCH_TABLE = ["PGRST205", "42P01"];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -56,7 +79,7 @@ export async function fetchGroupBundle(
   userId: string,
 ): Promise<GroupBundle | null> {
   if (!UUID.test(groupId)) return null;
-  const [groupRes, membersRes, expensesRes] = await Promise.all([
+  const [groupRes, membersRes, expensesRes, paymentsRes] = await Promise.all([
     supabase.from("groups").select("id, name").eq("id", groupId).maybeSingle(),
     supabase.from("members").select("id, display_name, user_id, avatar_url").eq("group_id", groupId).order("sort_order"),
     supabase
@@ -68,10 +91,19 @@ export async function fetchGroupBundle(
       .is("deleted_at", null)
       .order("expense_date", { ascending: false })
       .order("created_at", { ascending: false }),
+    supabase
+      .from("payments")
+      .select("id, from_member_id, to_member_id, amount_paise, payment_date, created_at, created_by, version")
+      .eq("group_id", groupId)
+      .is("deleted_at", null)
+      .order("payment_date", { ascending: false })
+      .order("created_at", { ascending: false }),
   ]);
   if (groupRes.error) throw groupRes.error;
   if (membersRes.error) throw membersRes.error;
   if (expensesRes.error) throw expensesRes.error;
+  const noPayments = paymentsRes.error !== null && NO_SUCH_TABLE.includes(paymentsRes.error.code);
+  if (paymentsRes.error && !noPayments) throw paymentsRes.error;
   if (!groupRes.data) return null;
 
   const members = membersRes.data.map((m) => ({
@@ -81,6 +113,8 @@ export async function fetchGroupBundle(
     isMe: m.user_id === userId,
     avatarUrl: m.avatar_url,
   }));
+
+  const memberOfUser = new Map(membersRes.data.flatMap((m) => (m.user_id ? [[m.user_id, m.id] as const] : [])));
 
   return {
     group: groupRes.data,
@@ -97,5 +131,16 @@ export async function fetchGroupBundle(
       version: e.version,
       shares: Object.fromEntries(e.expense_shares.map((s) => [s.member_id, s.share_paise])),
     })),
+    payments:
+      paymentsRes.data?.map((p) => ({
+        id: p.id,
+        from: p.from_member_id,
+        to: p.to_member_id,
+        amountPaise: p.amount_paise,
+        date: p.payment_date,
+        createdAt: p.created_at,
+        version: p.version,
+        recordedBy: (p.created_by && memberOfUser.get(p.created_by)) || null,
+      })) ?? null,
   };
 }
