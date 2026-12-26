@@ -53,7 +53,7 @@ select results_eq(
   'it stores who paid whom, the amount, today in India, version 1 and who recorded it');
 select ok((public.create_payment(pg_temp.g1(), pg_temp.rahul(), pg_temp.asha(), 100)).id is not null, 'without an id from the phone, one is generated');
 select is((public.create_payment(pg_temp.g1(), pg_temp.rahul(), pg_temp.asha(), 1)).amount_paise, 1::bigint, 'one paisa can be paid');
-select is((public.create_payment(pg_temp.g1(), pg_temp.rahul(), pg_temp.asha(), 9007199254740991)).amount_paise, 9007199254740991, 'the largest exact amount can be paid');
+select is((public.create_payment(pg_temp.g1(), pg_temp.rahul(), pg_temp.asha(), 10000000000)).amount_paise, 10000000000, 'up to ₹10 crore can be paid');
 
 -- ------------------------------------------------ create: who may record what
 select is((public.create_payment(pg_temp.g1(), pg_temp.asha(), pg_temp.rahul(), 100)).from_member_id, pg_temp.asha(), 'the payer can record it');
@@ -72,7 +72,7 @@ select pg_temp.as_asha();
 select throws_ok($$select public.create_payment(pg_temp.g1(), pg_temp.rahul(), pg_temp.asha(), 0)$$, '22023', 'Amount must be greater than 0.', 'zero is rejected');
 select throws_ok($$select public.create_payment(pg_temp.g1(), pg_temp.rahul(), pg_temp.asha(), -100)$$, '22023', 'Amount must be greater than 0.', 'a negative amount is rejected');
 select throws_ok($$select public.create_payment(pg_temp.g1(), pg_temp.rahul(), pg_temp.asha(), null)$$, '22023', 'Amount must be greater than 0.', 'a missing amount is rejected');
-select throws_ok($$select public.create_payment(pg_temp.g1(), pg_temp.rahul(), pg_temp.asha(), 9007199254740992)$$, '22023', 'That amount is too large.', 'an amount JavaScript cannot hold exactly is rejected');
+select throws_ok($$select public.create_payment(pg_temp.g1(), pg_temp.rahul(), pg_temp.asha(), 10000000001)$$, '22023', 'The most you can enter is ₹10 crore.', 'a paisa over ₹10 crore is rejected');
 select throws_ok($$select public.create_payment(pg_temp.g1(), pg_temp.rahul(), pg_temp.asha(), 100.5)$$, '42883', null, 'fractional paise never reach the function');
 select throws_ok($$select public.create_payment(pg_temp.g1(), pg_temp.asha(), pg_temp.asha(), 100)$$, '22023', 'Choose two different people.', 'paying yourself is rejected');
 select throws_ok($$select public.create_payment(pg_temp.g1(), pg_temp.bilal(), pg_temp.asha(), 100)$$, '22023', 'The person paying is not in this group.', 'a payer from another group is rejected');
@@ -127,7 +127,7 @@ select throws_ok($$select public.update_payment(pg_temp.pid(), 6, pg_temp.dev(),
 select throws_ok($$select public.update_payment(pg_temp.pid(), null, pg_temp.dev(), pg_temp.neha(), 1)$$, 'PT409', null, 'and one with no version: it cannot skip the check');
 select throws_ok($$select public.update_payment(pg_temp.pid(), 5, pg_temp.dev(), pg_temp.neha(), 0)$$, '22023', 'Amount must be greater than 0.', 'update rejects zero');
 select throws_ok($$select public.update_payment(pg_temp.pid(), 5, pg_temp.dev(), pg_temp.neha(), null)$$, '22023', 'Amount must be greater than 0.', 'update rejects a missing amount');
-select throws_ok($$select public.update_payment(pg_temp.pid(), 5, pg_temp.dev(), pg_temp.neha(), 9007199254740992)$$, '22023', 'That amount is too large.', 'update rejects an amount that is too large');
+select throws_ok($$select public.update_payment(pg_temp.pid(), 5, pg_temp.dev(), pg_temp.neha(), 10000000001)$$, '22023', 'The most you can enter is ₹10 crore.', 'update rejects an amount that is too large');
 select throws_ok($$select public.update_payment(pg_temp.pid(), 5, pg_temp.dev(), pg_temp.dev(), 100)$$, '22023', 'Choose two different people.', 'update rejects paying yourself');
 select throws_ok($$select public.update_payment(pg_temp.pid(), 5, pg_temp.bilal(), pg_temp.neha(), 100)$$, '22023', 'The person paying is not in this group.', 'update rejects a payer from another group');
 select throws_ok($$select public.update_payment(pg_temp.pid(), 5, pg_temp.dev(), pg_temp.bilal(), 100)$$, '22023', 'The person being paid is not in this group.', 'update rejects a receiver from another group');
