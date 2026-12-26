@@ -13,7 +13,7 @@ _Last updated: 2026-12-26_
 
 ## Status
 
-v1 is live on prod and the M8 redesign is finished and checked on the owner's phone (last commit 2026-11-24, "M8 follow-up: choose light or dark"). M9 (settle up / UPI) has started: the payments table and its functions are on `owezy-dev` (not on prod), and all 291 pgTAP checks pass there. Nothing in the app uses payments yet. Lint, typecheck, build, 199 Vitest tests and 32 Python tests pass. The e2e tests have not been run since M8. Two small follow-ups from v1/M8 are left to the owner: an iPhone home-screen check and Lighthouse on the live site.
+v1 is live on prod and the M8 redesign is finished and checked on the owner's phone (last commit 2026-11-24, "M8 follow-up: choose light or dark"). M9 (settle up / UPI) has started: the payments table and its functions are on `owezy-dev` (not on prod), and all 295 pgTAP checks pass there. Nothing in the app uses payments yet. Lint, typecheck, build, 199 Vitest tests and 32 Python tests pass. The e2e tests have not been run since M8. Two small follow-ups from v1/M8 are left to the owner: an iPhone home-screen check and Lighthouse on the live site.
 
 ## Percent complete
 
@@ -40,10 +40,10 @@ Each item is sized for one cloud session and one small PR on a `claude/...` bran
 ## Blockers / needs owner
 
 - ~~Go-ahead for M9~~ **M9 approved by Parth, 2026-12-23.** Cloud sessions may build M9 in small PRs on claude/ branches. Parth merges. No prod migrations or prod deploys.
-- **Cloud sessions can't run `db:push`, `db:test`, `db:types` or e2e**, because those open a direct Postgres connection, which cloud sessions don't support. Allowing the `owezy-dev` addresses in the network settings would not change that. Use `npm run db:test:local`. On 2026-12-26 the owner approved applying the two payments migrations to `owezy-dev` through the Supabase connector, recorded under their file versions, so `db:push` will find nothing to do. e2e still needs the owner's computer.
+- **Cloud sessions can't run `db:push`, `db:test`, `db:types` or e2e**, because those open a direct Postgres connection, which cloud sessions don't support. Allowing the `owezy-dev` addresses in the network settings would not change that. Use `npm run db:test:local`. On 2026-12-26 the owner had the three new migrations applied to `owezy-dev` through the Supabase connector, recorded under their file versions, so `db:push` will find nothing to do. e2e still needs the owner's computer.
 - ~~Duplicate payments~~ **Decided by Parth, 2026-12-26:** if a payment looks like one already recorded (same two people, amount and date), the Settle up sheet warns, for example "Asha already recorded ₹700 today", and still lets you save it.
 - ~~`update_expense` with no version~~ **Fixed, 2026-12-26** (approved by Parth): a new migration makes an edit with no version a conflict. The app always sends one, so users weren't affected.
-- **That migration (`20261226035827_update_expense_requires_version`) is not on `owezy-dev` yet.** It passes on a local Postgres. It needs Parth's OK to apply through the Supabase connector, or `npm run db:push` then `npm run db:test` from Parth's computer.
+- **Prod is three migrations behind dev** (`payments`, `payment_rpcs`, `update_expense_requires_version`). The live app doesn't need them yet. Apply them with `npm run db:push:prod` before any payment screen goes live. Parth's step.
 - **Owner-only checks (from ROADMAP "Open follow-ups"):** iPhone home-screen check; Lighthouse mobile on the live site after M8.
 - **Prod.** Any prod migration (`db:push:prod`) or Vercel production change waits for the owner.
 - **M9 real-phone check:** the UPI link must be checked on a real Android phone (REVIEW.md M9).
