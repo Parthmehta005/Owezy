@@ -143,9 +143,9 @@ test("someone who owes sees it from their side", async ({ browser }, testInfo) =
   await expect(mine.nth(1)).toContainText("Rahul");
   await expect(mine.nth(1)).toContainText("₹300");
 
-  // Pay is shown where you owe; it isn't wired up yet, and says so.
-  await mine.first().getByRole("button", { name: /Pay Neha/ }).click();
-  await expect(page.getByText("Paying with GPay, Paytm or PhonePe is coming soon.")).toBeVisible();
+  // Pay is shown where you owe, and opens Settle up (see settle-up.spec.ts).
+  await mine.first().getByRole("button", { name: "Pay Neha" }).click();
+  await expect(page.getByTestId("settle-who")).toHaveText("You paid Neha");
   await context.close();
 });
 
