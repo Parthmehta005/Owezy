@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { addNames } from "@/core/names";
+import { parseUpiId } from "@/core/upi";
 import { getCurrentUser } from "@/lib/auth/user";
 import { homePath } from "@/lib/data/home";
 import { createClient } from "@/lib/supabase/server";
@@ -27,6 +28,21 @@ export async function renameGroup(_prev: SettingsState, form: FormData): Promise
   if (error || !data?.length) return { error: "Couldn't rename the group. Please try again." };
   refresh();
   return { ok: "Saved" };
+}
+
+/** Save the user's own UPI ID, for all their groups. Blank removes it. */
+export async function saveUpiId(_prev: SettingsState, form: FormData): Promise<SettingsState> {
+  let upiId: string | null;
+  try {
+    upiId = parseUpiId(field(form, "upi_id"));
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_upi_id", { new_upi_id: upiId ?? "" });
+  if (error) return { error: error.code === "22023" ? error.message : "Couldn't save your UPI ID. Please try again." };
+  refresh();
+  return { ok: upiId ? "Saved" : "Removed" };
 }
 
 /** Add placeholder names, checked with the same rules as the database. */

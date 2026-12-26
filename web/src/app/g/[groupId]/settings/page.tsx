@@ -8,7 +8,8 @@ import { InviteLink } from "@/components/invite-link";
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import { getCurrentUser } from "@/lib/auth/user";
 import { getGroupView } from "@/lib/data/groups";
-import { AddMembersForm, LeaveGroup, MemberRow, RenameForm } from "./settings-forms";
+import { getMyUpiId } from "@/lib/data/profile";
+import { AddMembersForm, LeaveGroup, MemberRow, RenameForm, UpiIdForm } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Group settings · Owezy" };
 
@@ -23,7 +24,7 @@ export default function SettingsPage({ params }: PageProps<"/g/[groupId]/setting
 async function Settings({ params }: { params: PageProps<"/g/[groupId]/settings">["params"] }) {
   const { groupId } = await params;
   const user = await getCurrentUser();
-  const view = await getGroupView(groupId, user.id);
+  const [view, upiId] = await Promise.all([getGroupView(groupId, user.id), getMyUpiId(user.id)]);
   if (!view) notFound();
   const { group, members } = view;
 
@@ -51,6 +52,8 @@ async function Settings({ params }: { params: PageProps<"/g/[groupId]/settings">
         </section>
 
         <RenameForm groupId={group.id} name={group.name} />
+
+        {upiId !== undefined && <UpiIdForm upiId={upiId} />}
 
         <section aria-labelledby="appearance-heading" className="space-y-2">
           <h2 id="appearance-heading" className="px-1 text-xs font-bold tracking-wider text-muted-foreground uppercase">

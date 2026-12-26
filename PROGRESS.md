@@ -13,7 +13,7 @@ _Last updated: 2026-12-26_
 
 ## Status
 
-v1 is live on prod and the M8 redesign is finished and checked on the owner's phone (last commit 2026-11-24, "M8 follow-up: choose light or dark"). M9 (settle up / UPI) has started: the payments table and its functions are on `owezy-dev` (not on prod), and the 295 pgTAP checks up to `update_expense_requires_version` pass there (later ones: see `cap_amounts` below). The balance calculations count payments too, but no screen loads or records them yet. Lint, typecheck, build, 241 Vitest tests and 32 Python tests pass. The e2e tests have not been run since M8. Two small follow-ups from v1/M8 are left to the owner: an iPhone home-screen check and Lighthouse on the live site.
+v1 is live on prod and the M8 redesign is finished and checked on the owner's phone (last commit 2026-11-24, "M8 follow-up: choose light or dark"). M9 (settle up / UPI) has started: the payments table and its functions are on `owezy-dev` (not on prod), and the 295 pgTAP checks up to `update_expense_requires_version` pass there (later ones: see `cap_amounts` below). The balance calculations count payments too, but no screen loads or records them yet. Lint, typecheck, build, 267 Vitest tests and 32 Python tests pass. The e2e tests have not been run since M8. Two small follow-ups from v1/M8 are left to the owner: an iPhone home-screen check and Lighthouse on the live site.
 
 ## Percent complete
 
@@ -27,11 +27,11 @@ v1 is live on prod and the M8 redesign is finished and checked on the owner's ph
 
 ## Next steps
 
-Each item is sized for one cloud session and one small PR on a `claude/...` branch. M9 is approved (2026-12-23). Start at item 3.
+Each item is sized for one cloud session and one small PR on a `claude/...` branch. M9 is approved (2026-12-23). Start at item 4.
 
 1. ~~M9: payments migration + RPCs + RLS + pgTAP tests + types.~~ Done, 2026-12-26.
 2. ~~M9: `core/` balances, pairwise debts and simplify include payments, with unit tests.~~ Done, 2026-12-26.
-3. M9: optional UPI ID on the user's profile (validated `name@bank`), editable in settings.
+3. ~~M9: optional UPI ID on the user's profile, editable in settings.~~ Done, 2026-12-26. It is copied to `members.upi_id`, which the Pay button (item 5) can read. The box stays hidden while the database has no `upi_id` column, so it appears on the live site only after the prod migrations.
 4. M9: Settle up sheet from Balances (who pays whom, prefilled editable amount, date; a warning before saving a likely duplicate; optimistic with Undo). Also change the "is part of an expense, so they can't be removed" message in group settings, since a payment now blocks removal too. `fetchGroupBundle` starts loading payments here and `lib/balances-view.ts` passes them to `core/`, so **apply the prod migrations before merging it**, or the live group screen breaks.
 5. M9: Pay with UPI deep link (`upi://pay` with payee, name, amount, note) + "Did the payment go through?" confirm step.
 6. M9: payment rows in the expense list (tap to edit/delete), summary and balances update at once.
@@ -40,11 +40,12 @@ Each item is sized for one cloud session and one small PR on a `claude/...` bran
 ## Blockers / needs owner
 
 - ~~Go-ahead for M9~~ **M9 approved by Parth, 2026-12-23.** Cloud sessions may build M9 in small PRs on claude/ branches. Parth merges. No prod migrations or prod deploys.
-- **Cloud sessions can't run `db:push`, `db:test`, `db:types` or e2e**, because those open a direct Postgres connection, which cloud sessions don't support. Allowing the `owezy-dev` addresses in the network settings would not change that. Use `npm run db:test:local`. On 2026-12-26 the four new migrations were applied to `owezy-dev` through the Supabase connector, recorded under their file versions, so `db:push` will find nothing to do. e2e still needs the owner's computer.
+- **Cloud sessions can't run `db:push`, `db:test`, `db:types` or e2e**, because those open a direct Postgres connection, which cloud sessions don't support. Allowing the `owezy-dev` addresses in the network settings would not change that. Use `npm run db:test:local`. On 2026-12-26 the five new migrations were applied to `owezy-dev` through the Supabase connector, recorded under their file versions, so `db:push` will find nothing to do. e2e still needs the owner's computer.
 - ~~Duplicate payments~~ **Decided by Parth, 2026-12-26:** if a payment looks like one already recorded (same two people, amount and date), the Settle up sheet warns, for example "Asha already recorded ₹700 today", and still lets you save it.
 - ~~`update_expense` with no version~~ **Fixed, 2026-12-26** (approved by Parth): a new migration makes an edit with no version a conflict. The app always sends one, so users weren't affected.
-- **Prod is four migrations behind dev** (`payments`, `payment_rpcs`, `update_expense_requires_version`, `cap_amounts`). The live app doesn't need them yet. Apply them with `npm run db:push:prod` before any payment screen goes live. Parth's step.
-- ~~Amount limit~~ **Decided by Parth, 2026-12-26:** one expense or payment can be at most ₹10 crore, checked in the app and in the database (`cap_amounts` migration). The migration is applied to `owezy-dev`, where 18 checks of the limit pass; all 307 pgTAP checks pass locally.
+- **Prod is five migrations behind dev** (`payments`, `payment_rpcs`, `update_expense_requires_version`, `cap_amounts`, `upi_ids`). The live app doesn't need them yet. Apply them with `npm run db:push:prod` before any payment screen goes live. Parth's step.
+- ~~Amount limit~~ **Decided by Parth, 2026-12-26:** one expense or payment can be at most ₹10 crore, checked in the app and in the database (`cap_amounts` migration). The migration is applied to `owezy-dev`, where 18 checks of the limit pass; all pgTAP checks pass locally.
+- **e2e, 2026-12-26:** run in the cloud against a throwaway local backend (Postgres, PostgREST and a stand-in for sign-in; not in the repo). Android project in Chromium: 39 of 41 pass; the 2 screenshot tests can't, since their pictures are for Windows. The iphone project hasn't run since M8. Parth still needs to run `npm run test:e2e` on their computer.
 - **Owner-only checks (from ROADMAP "Open follow-ups"):** iPhone home-screen check; Lighthouse mobile on the live site after M8.
 - **Prod.** Any prod migration (`db:push:prod`) or Vercel production change waits for the owner.
 - **M9 real-phone check:** the UPI link must be checked on a real Android phone (REVIEW.md M9).
