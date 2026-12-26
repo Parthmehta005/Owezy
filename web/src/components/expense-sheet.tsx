@@ -6,7 +6,7 @@ import { CalendarDays, Check, ChevronDown, Minimize2 } from "lucide-react";
 import { cn } from "cn";
 import { addDays, dateLabel } from "@/core/dates";
 import { expenseEffect } from "@/core/effect";
-import { formatRupees, parseAmount, toAmountInput } from "@/core/money";
+import { amountProblem, formatRupees, parseAmount, toAmountInput } from "@/core/money";
 import { autoFillRemainder, buildShares } from "@/core/splits";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
@@ -167,6 +167,7 @@ function ExpenseForm({
   const descriptionRef = useRef<HTMLInputElement>(null);
 
   const total = tryParse(amountText);
+  const totalProblem = amountProblem(amountText);
   // Keep member order (it decides who gets leftover paise in an equal split).
   const included = members.map((m) => m.id).filter((id) => includedIds.includes(id));
   // Unequal: empty fields are undefined, unreadable ones null. Once only one
@@ -297,12 +298,12 @@ function ExpenseForm({
                   descriptionRef.current?.focus();
                 }
               }}
-              aria-invalid={amountText.trim() !== "" && !total ? true : undefined}
+              aria-invalid={totalProblem ? true : undefined}
               style={{ width: `calc(${Math.max(1, amountText.length)}ch + 0.1em)` }}
               className="h-16 max-w-[80vw] bg-transparent text-left text-5xl font-extrabold tracking-tight tabular-nums outline-none placeholder:text-muted-foreground/40"
             />
           </div>
-          {amountText.trim() !== "" && !total && <p className="text-sm text-destructive">Enter an amount like 450 or 99.50</p>}
+          {totalProblem && <p className="text-sm text-destructive">{totalProblem}</p>}
         </div>
 
         {/* 2. What it was for. */}
