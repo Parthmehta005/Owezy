@@ -1,5 +1,6 @@
 -- Remove everything walkthrough.sql created. DEV PROJECT ONLY.
--- Order matters: shares, expenses and members before their group.
+-- Order matters: payments, shares, expenses and members before their group.
+delete from public.payments where group_id in (select id from public.groups where name = 'Goa trip (demo)');
 delete from public.expense_shares where group_id in (select id from public.groups where name = 'Goa trip (demo)');
 delete from public.expenses where group_id in (select id from public.groups where name = 'Goa trip (demo)');
 update public.profiles set last_group_id = null where last_group_id in (select id from public.groups where name = 'Goa trip (demo)');

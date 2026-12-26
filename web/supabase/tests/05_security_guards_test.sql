@@ -42,12 +42,12 @@ select is(
         order by 1),
   '{}'::text[], 'every security definer function sets search_path');
 
--- 6. Signed-in users cannot write expenses or shares directly (RPCs only).
+-- 6. Signed-in users cannot write expenses, shares or payments directly (RPCs only).
 select is(
-  array(select t || ':' || priv from unnest(array['public.expenses', 'public.expense_shares']) t,
+  array(select t || ':' || priv from unnest(array['public.expenses', 'public.expense_shares', 'public.payments']) t,
                unnest(array['insert', 'update', 'delete', 'truncate']) priv
         where has_table_privilege('authenticated', t, priv) order by 1),
-  '{}'::text[], 'authenticated has no direct write privileges on expenses or shares');
+  '{}'::text[], 'authenticated has no direct write privileges on expenses, shares or payments');
 
 -- 7. The private helpers are not exposed as RPCs: nothing in the API's
 --    public schema wraps them, and the schema itself is not public.
