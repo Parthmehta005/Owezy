@@ -67,7 +67,8 @@ export function computeBalances(
  * sharer owes the payer their share, and opposite debts between the same two
  * members are netted. A payment counts against what its payer owes the
  * receiver; paying more than that turns the debt around. Pairs that cancel out
- * exactly are dropped. Order follows the first time each pair appears.
+ * exactly are dropped, and once there are payments, so are debts that go round
+ * in a circle. Order follows the first time each pair appears.
  */
 export function pairwiseDebts(expenses: readonly Expense[], payments: readonly Payment[] = []): Debt[] {
   // Keyed "from\0to"; ids never contain \0.
@@ -99,5 +100,52 @@ export function pairwiseDebts(expenses: readonly Expense[], payments: readonly P
     const difference = debt.amountPaise - opposite;
     if (difference > 0) netted.push({ ...debt, amountPaise: difference });
   }
-  return netted;
+  return payments.length > 0 ? withoutCircles(netted) : netted;
+}
+
+/**
+ * Cancel debts that go round in a circle (A owes B, B owes C, C owes A), by
+ * taking the smallest of them off each. Nets don't change, no debt grows, and
+ * none appears between two new people. Without this, paying what simplifyDebts
+ * proposes could settle everyone and still leave raw debts on the screen;
+ * with it, no debts are left once every net is zero.
+ */
+function withoutCircles(debts: Debt[]): Debt[] {
+  let left = debts;
+  for (let circle = findCircle(left); circle; circle = findCircle(left)) {
+    const inCircle = new Set(circle);
+    const smallest = Math.min(...circle.map((d) => d.amountPaise));
+    left = left
+      .map((d) => (inCircle.has(d) ? { ...d, amountPaise: d.amountPaise - smallest } : d))
+      .filter((d) => d.amountPaise > 0);
+  }
+  return left;
+}
+
+/** The debts of one circle, or null if there is none. */
+function findCircle(debts: readonly Debt[]): Debt[] | null {
+  const owedBy = new Map<MemberId, Debt[]>();
+  for (const debt of debts) owedBy.set(debt.from, [...(owedBy.get(debt.from) ?? []), debt]);
+  const cleared = new Set<MemberId>(); // no circle can be reached from these
+  const path: Debt[] = [];
+
+  const follow = (id: MemberId): Debt[] | null => {
+    const start = path.findIndex((d) => d.from === id);
+    if (start >= 0) return path.slice(start);
+    if (cleared.has(id)) return null;
+    for (const debt of owedBy.get(id) ?? []) {
+      path.push(debt);
+      const circle = follow(debt.to);
+      if (circle) return circle;
+      path.pop();
+    }
+    cleared.add(id);
+    return null;
+  };
+
+  for (const id of owedBy.keys()) {
+    const circle = follow(id);
+    if (circle) return circle;
+  }
+  return null;
 }

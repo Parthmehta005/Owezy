@@ -230,3 +230,56 @@ describe("pairwiseDebts with payments", () => {
     expect(payments).toEqual(copy);
   });
 });
+
+describe("pairwiseDebts: debts that go round in a circle", () => {
+  /** `from` owes `to`: `to` paid for them. */
+  const owes = (from: string, to: string, amountPaise: number): Expense => ({ payerId: to, totalPaise: amountPaise, shares: { [from]: amountPaise } });
+  const pay = (from: string, to: string, amountPaise: number): Payment => ({ from, to, amountPaise });
+
+  it("are gone once the simplified payment settles everyone", () => {
+    // A owes B, B owes C. Simplified: A pays C. That leaves the circle A -> B -> C -> A.
+    const expenses = [owes("A", "B", 100), owes("B", "C", 100)];
+    expect(pairwiseDebts(expenses, [pay("A", "C", 100)])).toEqual([]);
+  });
+
+  it("shrink by the smallest debt in the circle, leaving the rest", () => {
+    const expenses = [owes("A", "B", 100), owes("B", "C", 150)];
+    expect(pairwiseDebts(expenses, [pay("A", "C", 60)])).toEqual([
+      { from: "A", to: "B", amountPaise: 40 },
+      { from: "B", to: "C", amountPaise: 90 },
+    ]);
+  });
+
+  it("are all removed when several share people", () => {
+    // A -> B -> C -> A and A -> B -> D -> A, both through A -> B.
+    const expenses = [owes("A", "B", 200), owes("B", "C", 100), owes("B", "D", 100)];
+    expect(pairwiseDebts(expenses, [pay("A", "C", 100), pay("A", "D", 100)])).toEqual([]);
+  });
+
+  it("are found when the walk starts outside the circle", () => {
+    // D owes A, who is in the circle A -> B -> C -> A.
+    const expenses = [owes("D", "A", 30), owes("A", "B", 100), owes("B", "C", 100)];
+    expect(pairwiseDebts(expenses, [pay("A", "C", 100)])).toEqual([{ from: "D", to: "A", amountPaise: 30 }]);
+  });
+
+  it("are not mistaken for two routes to the same person", () => {
+    // A owes B and C, who both owe D: no circle, so nothing changes.
+    const expenses = [owes("A", "B", 10), owes("A", "C", 20), owes("B", "D", 30), owes("C", "D", 40), owes("E", "F", 5)];
+    const debts = pairwiseDebts(expenses);
+    expect(pairwiseDebts(expenses, [pay("E", "F", 5)])).toEqual(debts.slice(0, 4));
+  });
+
+  it("are looked for quickly in a big group", () => {
+    // 30 people, each owing everyone after them: hundreds of millions of
+    // routes, so a search that walks them all never finishes.
+    const ids = Array.from({ length: 30 }, (_, i) => `m${i}`);
+    const expenses = ids.flatMap((from, i) => ids.slice(i + 1).map((to) => owes(from, to, 100)));
+    expect(pairwiseDebts(expenses, [pay("m0", "m1", 100)])).toHaveLength(expenses.length - 1);
+  });
+
+  it("stay as they are in a group with no payments (the owner's choice)", () => {
+    const circle = [owes("A", "B", 100), owes("B", "C", 100), owes("C", "A", 100)];
+    expect(pairwiseDebts(circle)).toHaveLength(3);
+    expect(pairwiseDebts(circle, [])).toHaveLength(3);
+  });
+});
