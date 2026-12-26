@@ -1,7 +1,7 @@
 /**
  * What the group screen shows about balances, worked out from the cached
  * group bundle with the `core/` functions (no extra server call). Expenses
- * still being saved count too, so the numbers move the moment you tap Save.
+ * and payments still being saved count too, so the numbers move the moment you tap Save.
  */
 import { computeBalances, pairwiseDebts } from "@/core/balances";
 import type { Paise } from "@/core/money";
@@ -19,6 +19,7 @@ export function groupBalances(bundle: GroupBundle): Balances {
   return computeBalances(
     bundle.members.map((m) => m.id),
     bundle.expenses,
+    bundle.payments ?? [],
   );
 }
 
@@ -42,9 +43,9 @@ export interface DebtLine {
   tone: "positive" | "negative" | "neutral";
 }
 
-/** The raw debts the expenses imply, before any simplification (core pairwiseDebts). */
+/** The raw debts the expenses imply, less what has been paid, before any simplification (core pairwiseDebts). */
 export function rawDebts(bundle: GroupBundle): Debt[] {
-  return pairwiseDebts(bundle.expenses);
+  return pairwiseDebts(bundle.expenses, bundle.payments ?? []);
 }
 
 /** Debts as display lines: the ones involving you first, then biggest first, then member order. */

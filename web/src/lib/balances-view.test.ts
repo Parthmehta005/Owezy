@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeBalances, pairwiseDebts } from "@/core/balances";
 import { simplifyDebts } from "@/core/simplify";
-import type { BundleExpense, GroupBundle } from "@/lib/data/bundle";
+import type { BundleExpense, BundlePayment, GroupBundle } from "@/lib/data/bundle";
 import { debtLines, groupBalances, mySummary, paymentCount, rawDebts, simplifiedDebts, splitMine } from "./balances-view";
 
 /**
@@ -27,6 +27,7 @@ function fixture(me: string | null): GroupBundle {
       expense("neha-150000", "neha", 15000000, { neha: 3000000, bilal: 12000000 }),
       expense("asha-3000", "asha", 300000, { asha: 100000, rahul: 100000, neha: 100000 }),
     ],
+    payments: [],
   };
 }
 
@@ -148,5 +149,40 @@ describe("splitMine", () => {
       ["Rahul owes you", 70000],
     ]);
     expect(others.map((l) => [l.text, l.amountPaise])).toEqual([["Bilal owes Neha", 11900000]]);
+  });
+});
+
+describe("payments", () => {
+  const paid = (from: string, to: string, amountPaise: number, extra?: Partial<BundlePayment>): BundlePayment => ({
+    id: `${from}-${to}-${amountPaise}`, from, to, amountPaise, date: "2026-11-21", createdAt: "", version: 1, recordedBy: null, ...extra,
+  });
+  const withPayments = (me: string, ...payments: BundlePayment[]): GroupBundle => ({ ...fixture(me), payments });
+  const raw = (b: GroupBundle) => debtLines(b, rawDebts(b)).map((l) => [l.text, l.amountPaise]);
+  const simplified = (b: GroupBundle) => debtLines(b, simplifiedDebts(b, groupBalances(b)));
+
+  it("lower the summary, the raw debt and the simplified one by what was paid", () => {
+    const b = withPayments("asha", paid("rahul", "asha", 40000));
+    expect(mySummary(b, groupBalances(b))).toEqual({ kind: "gets_back", amountPaise: 160000 });
+    expect(raw(b)).toContainEqual(["Rahul owes you", 60000]);
+    expect(simplified(b).map((l) => [l.text, l.amountPaise])).toContainEqual(["Rahul owes you", 30000]);
+  });
+
+  it("count from the moment you tap Save, before the server has them", () => {
+    const b = withPayments("asha", paid("rahul", "asha", 100000, { pending: true }));
+    expect(raw(b).map(([text]) => text)).not.toContain("Rahul owes you");
+  });
+
+  it("settle everyone when every simplified payment is made", () => {
+    const start = withPayments("asha");
+    const b = withPayments("asha", ...simplified(start).map((l) => paid(l.from, l.to, l.amountPaise)));
+    expect(raw(b)).toEqual([]);
+    expect(simplified(b)).toEqual([]);
+    expect(mySummary(b, groupBalances(b))).toEqual({ kind: "settled" });
+  });
+
+  it("change nothing while the database has no payments table", () => {
+    const b = { ...fixture("asha"), payments: null };
+    expect(raw(b)).toEqual(raw(fixture("asha")));
+    expect(groupBalances(b)).toEqual(groupBalances(fixture("asha")));
   });
 });
