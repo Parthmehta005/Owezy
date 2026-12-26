@@ -100,6 +100,7 @@ test("every tap target is at least 44px tall", async ({ browser }, testInfo) => 
   await page.getByRole("link", { name: "Group settings" }).click();
   await page.getByRole("heading", { name: "Settings" }).waitFor();
   await page.getByLabel("Add people").pressSequentially("Kiran ");
+  await expect(page.getByLabel(/Your UPI ID/)).toBeVisible(); // so its size is checked too
   await check(page, "settings");
   await page.getByRole("button", { name: "Leave group" }).click();
   await check(page, "leave confirm");

@@ -7,8 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { addNames } from "@/core/names";
+import { upiIdProblem } from "@/core/upi";
 import type { GroupMember } from "@/lib/data/groups";
-import { addMembers, leaveGroup, removeMember, renameGroup, type SettingsState } from "./actions";
+import { addMembers, leaveGroup, removeMember, renameGroup, saveUpiId, type SettingsState } from "./actions";
 
 function Feedback({ state }: { state: SettingsState }) {
   if (state.error) {
@@ -42,6 +43,57 @@ export function RenameForm({ groupId, name }: { groupId: string; name: string })
         </Button>
       </div>
       <Feedback state={state} />
+    </form>
+  );
+}
+
+/** The user's own UPI ID: optional, and the same in all their groups. */
+export function UpiIdForm({ upiId }: { upiId: string | null }) {
+  const [state, action, pending] = useActionState<SettingsState, FormData>(saveUpiId, {});
+  const [value, setValue] = useState(upiId ?? "");
+  // Don't call it wrong while they're still typing.
+  const [checked, setChecked] = useState(false);
+  const changed = value.trim().toLowerCase() !== (upiId ?? "");
+  const problem = upiIdProblem(value);
+  const shownProblem = checked ? problem : null;
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        setChecked(true);
+        if (problem) e.preventDefault();
+      }}
+      className="space-y-2"
+    >
+      <Label htmlFor="upi-id">Your UPI ID (optional)</Label>
+      <div className="flex gap-2">
+        <Input
+          id="upi-id"
+          name="upi_id"
+          value={value}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setChecked(false);
+          }}
+          onBlur={() => setChecked(true)}
+          placeholder="name@bank"
+          inputMode="email" // a keyboard with "@" on it
+          autoCapitalize="none"
+          autoCorrect="off"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={300}
+          aria-invalid={shownProblem ? true : undefined}
+          aria-describedby="upi-id-hint"
+        />
+        <Button type="submit" variant="outline" disabled={pending || !changed}>
+          {pending ? "Saving…" : "Save"}
+        </Button>
+      </div>
+      <p id="upi-id-hint" className={shownProblem ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
+        {shownProblem ?? "For friends to pay you. Only people in your groups can see it, and it's the same in all of them."}
+      </p>
+      {!shownProblem && (state.error || !changed) && <Feedback state={state} />}
     </form>
   );
 }
