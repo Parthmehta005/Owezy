@@ -256,7 +256,9 @@ All existing tests still pass (updated where the UI changed), and the mobile rul
 ### ⬜ M9. Settle up (and pay with UPI)
 **Goal:** from Balances, either person can record "Rahul paid Asha ₹700", and everyone's balances drop accordingly. If the person being paid has added a UPI ID, **Pay with UPI** opens the payer's UPI app (GPay, PhonePe, Paytm…) with the amount filled in; after paying, they confirm it in Owezy. Payments show in the expense list and can be edited or deleted with Undo, like expenses.
 **Scope:** in: a payments table and RPCs (RLS, pgTAP, idempotent ids, version check), payments counted in `core/` balances, a Settle up sheet (amount pre-filled from the balance, partial amounts allowed), an optional UPI ID per user (settings), a `upi://pay` deep link, payment rows in the list. Out: payment gateways or automatic confirmation (UPI apps don't report back to a web app, so the payer confirms by hand); other currencies.
-- [ ] Migration: `payments` (or a payment kind of expense) + RPCs + RLS + pgTAP; types
+**Owner's decisions (2026-12-26):** any group member may record, edit, delete or restore a payment between any two members, as with expenses.
+**Notes:** payments are a table of their own (`payments`), since they have no shares or description. The database sets no upper limit on a payment: balances are computed on the phone, and simplified payments can be between people with no direct debt.
+- [ ] Migration: `payments` (or a payment kind of expense) + RPCs + RLS + pgTAP; types (written, and passing on a local Postgres; tick once `db:push` and `db:test` pass on dev)
 - [ ] `core/`: balances, pairwise debts and simplify include payments (unit tests, including "settling everything brings all to zero")
 - [ ] UPI ID on the user's profile (optional, validated `name@bank`), editable in settings
 - [ ] Settle up sheet from Balances: who pays whom, amount (prefilled, editable), date; optimistic with Undo
