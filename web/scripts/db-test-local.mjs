@@ -1,4 +1,5 @@
-// Run every migration and database test on a throwaway LOCAL Postgres.
+// Run every migration and database test on a throwaway LOCAL Postgres, plus the
+// two-connection tests in supabase/tests/races/, which only run here.
 //
 //   npm run db:test:local            # all tests
 //   npm run db:test:local -- rls     # only files whose name contains "rls"
@@ -15,11 +16,13 @@ import { execFileSync } from "node:child_process";
 import { chownSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import pg from "pg";
 import { runTestFiles, TEST_DIR, testFiles } from "./lib/pgtap.mjs";
 
 const DB = "owezy_test";
 const MIGRATIONS = path.join("supabase", "migrations");
+const RACES = path.join(TEST_DIR, "races");
 
 function fail(message) {
   console.error(message);
@@ -40,7 +43,9 @@ function postgresBin() {
 
 const filter = process.argv[2] ?? "";
 const files = testFiles(filter);
-if (files.length === 0) fail(`No test files in ${TEST_DIR} matching "${filter}".`);
+// Tests that need several connections at once; see races/payments.mjs.
+const races = readdirSync(RACES).filter((f) => f.endsWith(".mjs") && f.includes(filter)).sort();
+if (files.length + races.length === 0) fail(`No test files in ${TEST_DIR} matching "${filter}".`);
 
 const bin = postgresBin();
 const dir = mkdtempSync(path.join(tmpdir(), "owezy-db-"));
@@ -63,6 +68,18 @@ async function connect(user = "postgres", database = DB) {
 
 let started = false;
 let failed = 0;
+function cleanUp() {
+  if (started) run("pg_ctl", ["-D", data, "-m", "immediate", "stop"]);
+  started = false;
+  rmSync(dir, { recursive: true, force: true });
+}
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    cleanUp();
+    process.exit(1);
+  });
+}
+
 try {
   run("initdb", ["-D", data, "-U", "supabase_admin", "-A", "trust", "-E", "UTF8", "--no-sync"]);
   // Socket only (no network port); no fsync, since the data is thrown away.
@@ -88,12 +105,18 @@ try {
   console.log(`${migrations.length} migrations applied to a local Postgres ${(await client.query("show server_version")).rows[0].server_version}`);
   failed = await runTestFiles(client, files);
   await client.end();
-  console.log(failed === 0 ? `\nAll ${files.length} test file(s) passed.` : `\n${failed} of ${files.length} test file(s) failed.`);
+  for (const file of races) {
+    const { run: runRaces } = await import(pathToFileURL(path.resolve(RACES, file)).href);
+    const result = await runRaces(() => connect());
+    console.log(`${result.failed ? "FAIL" : "PASS"}  races/${file}  (${result.total - result.failed}/${result.total} ok)`);
+    if (result.failed) failed++;
+  }
+  const count = files.length + races.length;
+  console.log(failed === 0 ? `\nAll ${count} test file(s) passed.` : `\n${failed} of ${count} test file(s) failed.`);
 } catch (e) {
   console.error(`Could not run tests: ${e.message}`);
   failed = 1;
 } finally {
-  if (started) run("pg_ctl", ["-D", data, "-m", "immediate", "stop"]);
-  rmSync(dir, { recursive: true, force: true });
+  cleanUp();
 }
 process.exit(failed === 0 ? 0 : 1);
