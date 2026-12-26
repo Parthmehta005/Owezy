@@ -19,6 +19,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
 import { runTestFiles, TEST_DIR, testFiles } from "./lib/pgtap.mjs";
+import { runRaces } from "./lib/races.mjs";
 
 const DB = "owezy_test";
 const MIGRATIONS = path.join("supabase", "migrations");
@@ -106,8 +107,8 @@ try {
   failed = await runTestFiles(client, files);
   await client.end();
   for (const file of races) {
-    const { run: runRaces } = await import(pathToFileURL(path.resolve(RACES, file)).href);
-    const result = await runRaces(() => connect());
+    const { tests } = await import(pathToFileURL(path.resolve(RACES, file)).href);
+    const result = await runRaces(tests, () => connect());
     console.log(`${result.failed ? "FAIL" : "PASS"}  races/${file}  (${result.total - result.failed}/${result.total} ok)`);
     if (result.failed) failed++;
   }
