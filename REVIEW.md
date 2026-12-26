@@ -99,7 +99,7 @@ Used with [ROADMAP.md](ROADMAP.md). The per-commit checks apply to every commit.
 ## M9. Settle up
 
 - [ ] Recording a payment lowers both people's balances by exactly that amount; settling every simplified payment brings everyone to zero (unit + e2e).
-- [ ] Payments use idempotent ids and the version check, like expenses; a non-member can't create or see them (pgTAP).
+- [x] Payments use idempotent ids and the version check, like expenses; a non-member can't create or see them (pgTAP). (All 291 checks pass on `owezy-dev`; two-phone races pass on a local Postgres; mutation-checked.)
 - [ ] The UPI link opens a UPI app with the right payee, amount and note (checked on a real Android phone); a missing UPI ID hides the button.
 - [ ] Undo works for payments; partial payments work.
 
