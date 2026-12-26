@@ -1,6 +1,6 @@
 -- create_expense, update_expense, delete_expense, restore_expense.
 begin;
-select plan(37);
+select plan(40);
 
 -- Asha is in group 1 (with placeholders Rahul and Neha); Bilal is in group 2.
 insert into auth.users (id, email) values
@@ -94,6 +94,10 @@ select ok((select updated_at >= created_at from public.expenses where id = pg_te
 
 select throws_ok($$select public.update_expense(pg_temp.e(), 1, 'Stale', pg_temp.asha(), 90000, 'equal', pg_temp.equal900())$$,
   'PT409', 'This was changed by someone else.', 'an update based on an old version is rejected');
+select throws_ok($$select public.update_expense(pg_temp.e(), 3, 'Early', pg_temp.asha(), 90000, 'equal', pg_temp.equal900())$$,
+  'PT409', 'This was changed by someone else.', 'so is one from a version that does not exist yet');
+select throws_ok($$select public.update_expense(pg_temp.e(), null, 'No version', pg_temp.asha(), 90000, 'equal', pg_temp.equal900())$$,
+  'PT409', 'This was changed by someone else.', 'and one with no version: it cannot skip the check');
 select throws_ok($$select public.update_expense(pg_temp.e(), 2, 'Bad', pg_temp.asha(), 90000, 'unequal', jsonb_build_object(pg_temp.asha(), 1))$$,
   '22023', null, 'an update with bad shares is rejected');
 select results_eq($$select description, version from public.expenses where id = pg_temp.e()$$,
@@ -116,6 +120,8 @@ select ok((public.delete_expense(pg_temp.e())).deleted_at is not null, 'delete m
 select is((public.delete_expense(pg_temp.e())).version, 3, 'deleting again changes nothing');
 select throws_ok($$select public.update_expense(pg_temp.e(), 3, 'X', pg_temp.asha(), 90000, 'equal', pg_temp.equal900())$$,
   'P0002', 'This expense no longer exists.', 'a deleted expense cannot be updated');
+select throws_ok($$select public.update_expense(pg_temp.e(), null, 'X', pg_temp.asha(), 90000, 'equal', pg_temp.equal900())$$,
+  'P0002', 'This expense no longer exists.', 'nor with no version: it is still reported as gone, not as a conflict');
 select results_eq($$select (public.restore_expense(pg_temp.e())).deleted_at is null, (select count(*)::int from public.expense_shares where expense_id = pg_temp.e())$$,
   $$values (true, 2)$$, 'restore brings the expense back with its shares');
 select is((select version from public.expenses where id = pg_temp.e()), 4, 'delete and restore each bump the version');
