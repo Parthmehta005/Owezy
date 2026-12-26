@@ -173,6 +173,71 @@ export type Database = {
           },
         ];
       };
+      payments: {
+        Row: {
+          amount_paise: number;
+          created_at: string;
+          created_by: string | null;
+          deleted_at: string | null;
+          from_member_id: string;
+          group_id: string;
+          id: string;
+          payment_date: string;
+          to_member_id: string;
+          updated_at: string;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_paise: number;
+          created_at?: string;
+          created_by?: string | null;
+          deleted_at?: string | null;
+          from_member_id: string;
+          group_id: string;
+          id?: string;
+          payment_date?: string;
+          to_member_id: string;
+          updated_at?: string;
+          version?: number;
+        };
+        Update: {
+          amount_paise?: number;
+          created_at?: string;
+          created_by?: string | null;
+          deleted_at?: string | null;
+          from_member_id?: string;
+          group_id?: string;
+          id?: string;
+          payment_date?: string;
+          to_member_id?: string;
+          updated_at?: string;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "payments_group_id_fkey";
+            columns: ["group_id"];
+            isOneToOne: false;
+            referencedRelation: "groups";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "payments_group_id_from_member_id_fkey";
+            columns: ["group_id", "from_member_id"];
+            isOneToOne: false;
+            referencedRelation: "members";
+            referencedColumns: ["group_id", "id"];
+          },
+          {
+            foreignKeyName: "payments_group_id_to_member_id_fkey";
+            columns: ["group_id", "to_member_id"];
+            isOneToOne: false;
+            referencedRelation: "members";
+            referencedColumns: ["group_id", "id"];
+          },
+        ];
+      };
       profiles: {
         Row: {
           created_at: string;
@@ -244,6 +309,35 @@ export type Database = {
         Args: { group_name: string; my_name: string; other_names?: string[] };
         Returns: string;
       };
+      create_payment: {
+        Args: {
+          amount_paise: number;
+          from_member_id: string;
+          group_id: string;
+          payment_date?: string;
+          payment_id?: string;
+          to_member_id: string;
+        };
+        Returns: {
+          amount_paise: number;
+          created_at: string;
+          created_by: string | null;
+          deleted_at: string | null;
+          from_member_id: string;
+          group_id: string;
+          id: string;
+          payment_date: string;
+          to_member_id: string;
+          updated_at: string;
+          version: number;
+        };
+        SetofOptions: {
+          from: "*";
+          to: "payments";
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
       delete_expense: {
         Args: { expense_id: string };
         Returns: {
@@ -263,6 +357,28 @@ export type Database = {
         SetofOptions: {
           from: "*";
           to: "expenses";
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      delete_payment: {
+        Args: { payment_id: string };
+        Returns: {
+          amount_paise: number;
+          created_at: string;
+          created_by: string | null;
+          deleted_at: string | null;
+          from_member_id: string;
+          group_id: string;
+          id: string;
+          payment_date: string;
+          to_member_id: string;
+          updated_at: string;
+          version: number;
+        };
+        SetofOptions: {
+          from: "*";
+          to: "payments";
           isOneToOne: true;
           isSetofReturn: false;
         };
@@ -296,6 +412,28 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      restore_payment: {
+        Args: { payment_id: string };
+        Returns: {
+          amount_paise: number;
+          created_at: string;
+          created_by: string | null;
+          deleted_at: string | null;
+          from_member_id: string;
+          group_id: string;
+          id: string;
+          payment_date: string;
+          to_member_id: string;
+          updated_at: string;
+          version: number;
+        };
+        SetofOptions: {
+          from: "*";
+          to: "payments";
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
       update_expense: {
         Args: {
           description: string;
@@ -324,6 +462,35 @@ export type Database = {
         SetofOptions: {
           from: "*";
           to: "expenses";
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      update_payment: {
+        Args: {
+          amount_paise: number;
+          expected_version: number;
+          from_member_id: string;
+          payment_date?: string;
+          payment_id: string;
+          to_member_id: string;
+        };
+        Returns: {
+          amount_paise: number;
+          created_at: string;
+          created_by: string | null;
+          deleted_at: string | null;
+          from_member_id: string;
+          group_id: string;
+          id: string;
+          payment_date: string;
+          to_member_id: string;
+          updated_at: string;
+          version: number;
+        };
+        SetofOptions: {
+          from: "*";
+          to: "payments";
           isOneToOne: true;
           isSetofReturn: false;
         };

@@ -125,6 +125,7 @@ export async function cleanupDevUsers() {
         [users],
       )
     ).rows.map((r) => r.id);
+    await conn.query("delete from public.payments where group_id = any($1)", [groups]);
     await conn.query("delete from public.expense_shares where group_id = any($1)", [groups]);
     await conn.query("delete from public.expenses where group_id = any($1)", [groups]);
     await conn.query("update public.profiles set last_group_id = null where last_group_id = any($1)", [groups]);
