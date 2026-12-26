@@ -1,10 +1,11 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { PostgrestError } from "@supabase/supabase-js";
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { Paise } from "@/core/money";
 import type { Shares } from "@/core/types";
 import { createClient } from "@/lib/supabase/client";
+import type { Database } from "@/lib/supabase/types";
 import { groupKeys, type BundleExpense, type GroupBundle } from "./bundle";
 
 export interface NewExpense {
@@ -17,6 +18,69 @@ export interface NewExpense {
   shares: Shares;
   /** "YYYY-MM-DD" */
   date: string;
+}
+
+/** Whether two copies of an expense say the same thing (someone with a zero share counts as left out). */
+export function sameExpense(a: Omit<NewExpense, "id">, b: Omit<NewExpense, "id">): boolean {
+  const people = new Set([...Object.keys(a.shares), ...Object.keys(b.shares)]);
+  return (
+    a.description.trim() === b.description.trim() &&
+    a.payerId === b.payerId &&
+    a.totalPaise === b.totalPaise &&
+    a.splitType === b.splitType &&
+    a.date === b.date &&
+    [...people].every((id) => (a.shares[id] ?? 0) === (b.shares[id] ?? 0))
+  );
+}
+
+/**
+ * Save a new expense. When retrying (`retry`), an earlier attempt may have
+ * got through without the phone hearing back. The server then keeps what that
+ * attempt stored, so if the person changed something before retrying, the
+ * change still has to be made.
+ */
+export async function saveNewExpense(supabase: SupabaseClient<Database>, groupId: string, input: NewExpense, retry: boolean) {
+  const { data: stored, error } = await supabase.rpc("create_expense", {
+    group_id: groupId,
+    description: input.description,
+    payer_member_id: input.payerId,
+    total_paise: input.totalPaise,
+    split_type: input.splitType,
+    shares: input.shares,
+    expense_id: input.id,
+    expense_date: input.date,
+  });
+  if (error) throw error;
+  if (!retry) return;
+
+  const { data: shares, error: sharesError } = await supabase
+    .from("expense_shares")
+    .select("member_id, share_paise")
+    .eq("expense_id", input.id);
+  if (sharesError) throw sharesError;
+  const before = {
+    description: stored.description,
+    payerId: stored.payer_member_id,
+    totalPaise: stored.total_paise,
+    splitType: stored.split_type as NewExpense["splitType"],
+    date: stored.expense_date,
+    shares: Object.fromEntries(shares.map((s) => [s.member_id, s.share_paise])),
+  };
+  if (!sameExpense(before, input)) await updateExpense(supabase, { ...input, expectedVersion: stored.version });
+}
+
+async function updateExpense(supabase: SupabaseClient<Database>, input: ExpenseEdit) {
+  const { error } = await supabase.rpc("update_expense", {
+    expense_id: input.id,
+    expected_version: input.expectedVersion,
+    description: input.description,
+    payer_member_id: input.payerId,
+    total_paise: input.totalPaise,
+    split_type: input.splitType,
+    shares: input.shares,
+    expense_date: input.date,
+  });
+  if (error) throw error;
 }
 
 /** Newest date first, then newest added first: the order the list shows. */
@@ -44,20 +108,7 @@ export function useCreateExpense(groupId: string) {
   const key = groupKeys.bundle(groupId);
 
   return useMutation({
-    mutationFn: async (input: NewExpense) => {
-      const { data, error } = await createClient().rpc("create_expense", {
-        group_id: groupId,
-        description: input.description,
-        payer_member_id: input.payerId,
-        total_paise: input.totalPaise,
-        split_type: input.splitType,
-        shares: input.shares,
-        expense_id: input.id,
-        expense_date: input.date,
-      });
-      if (error) throw error;
-      return data;
-    },
+    mutationFn: ({ retry, ...input }: NewExpense & { retry: boolean }) => saveNewExpense(createClient(), groupId, input, retry),
     onMutate: async (input) => {
       await queryClient.cancelQueries({ queryKey: key });
       const optimistic: BundleExpense = {
@@ -112,20 +163,7 @@ export function useUpdateExpense(groupId: string) {
   const key = groupKeys.bundle(groupId);
 
   return useMutation({
-    mutationFn: async (input: ExpenseEdit) => {
-      const { data, error } = await createClient().rpc("update_expense", {
-        expense_id: input.id,
-        expected_version: input.expectedVersion,
-        description: input.description,
-        payer_member_id: input.payerId,
-        total_paise: input.totalPaise,
-        split_type: input.splitType,
-        shares: input.shares,
-        expense_date: input.date,
-      });
-      if (error) throw error;
-      return data;
-    },
+    mutationFn: (input: ExpenseEdit) => updateExpense(createClient(), input),
     onMutate: async (input) => {
       await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData<GroupBundle | null>(key)?.expenses.find((e) => e.id === input.id);

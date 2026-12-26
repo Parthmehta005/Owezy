@@ -251,6 +251,25 @@ test("a failed save keeps what was typed, and retrying never records it twice", 
   await expect(row(page, "Rahul", "Asha")).toHaveAttribute("data-amount", "₹100");
   await expect.poll(() => stored(asha, groupId, ids)).toEqual([["Rahul", "Asha", 60000]]);
 
+  // The server has ₹200 for Neha, and correcting it to ₹300 fails: the refresh shows ₹200, which isn't what was typed.
+  await page.route(
+    CREATE,
+    async (route) => {
+      await route.fetch({ postData: { ...route.request().postDataJSON(), amount_paise: 20000 } });
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.route("**/rest/v1/rpc/update_payment", (route) => route.abort("connectionreset"), { times: 1 });
+  await settleButton(page, "Neha owes you ₹700").click();
+  await amount(page).fill("300");
+  await save(page).click();
+  await expect(page.getByRole("alert")).toContainText("Not saved");
+  await expect(amount(page)).toHaveValue("300");
+  await save(page).click();
+  await expect(row(page, "Neha", "Asha")).toHaveAttribute("data-amount", "₹400");
+  await expect.poll(() => stored(asha, groupId, ids)).toEqual([["Rahul", "Asha", 60000], ["Neha", "Asha", 30000]]);
+
   // 3. The reply is lost but the refresh shows it was saved: nothing to retry.
   await page.route(
     CREATE,
@@ -261,7 +280,7 @@ test("a failed save keeps what was typed, and retrying never records it twice", 
     { times: 1 },
   );
   const refreshed = page.waitForResponse((r) => r.url().includes("/rest/v1/payments") && r.ok());
-  await settleButton(page, "Neha owes you ₹700").click();
+  await settleButton(page, "Neha owes you ₹400").click();
   await refreshed; // the refresh when the sheet opens
   const again = page.waitForResponse((r) => r.url().includes("/rest/v1/payments") && r.ok());
   await save(page).click();
@@ -271,7 +290,7 @@ test("a failed save keeps what was typed, and retrying never records it twice", 
   await page.waitForTimeout(500); // long enough for a wrong "Not saved" to show up
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page.getByText("Not saved")).toHaveCount(0);
-  expect(await stored(asha, groupId, ids)).toHaveLength(2);
+  expect(await stored(asha, groupId, ids)).toHaveLength(3);
   await context.close();
 });
 

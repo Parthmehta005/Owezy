@@ -22,6 +22,7 @@ import { groupKeys, type GroupBundle } from "@/lib/data/bundle";
 import {
   isConflict,
   isGone,
+  sameExpense,
   saveErrorMessage,
   useCreateExpense,
   useDeleteExpense,
@@ -29,12 +30,15 @@ import {
   useUpdateExpense,
   type NewExpense,
 } from "@/lib/data/expense-mutations";
-import { savingPayments, useCreatePayment, useDeletePayment, type NewPayment } from "@/lib/data/payment-mutations";
+import { samePayment, savingPayments, useCreatePayment, useDeletePayment, type NewPayment } from "@/lib/data/payment-mutations";
 import { debtLines, groupBalances, mySummary, rawDebts, simplifiedDebts, type DebtLine } from "@/lib/balances-view";
 import type { GroupSummary } from "@/lib/data/groups";
 import { useGroupBundle } from "@/lib/data/use-group-bundle";
 import { draftToResume, removeDraft, saveDraft, useDrafts } from "@/lib/expense-drafts";
 import { paymentText, settleDraft, type SettleDraft } from "@/lib/settle";
+
+/** The message for a save that failed, one per expense or payment. */
+const failedToast = (id: string) => `failed:${id}`;
 
 export function GroupScreen({
   groupId,
@@ -88,10 +92,24 @@ export function GroupScreen({
 
   const nextAttempt = (d: ExpenseDraft | null) => (d?.attempt ?? 0) + 1;
 
+  /** What the phone has now: right after a failed save, this includes the refetch that follows it. */
+  const latestBundle = () => queryClient.getQueryData<GroupBundle | null>(groupKeys.bundle(groupId));
+
+  /**
+   * A save failed: bring its sheet back to try again. If they have opened
+   * another sheet since, don't replace it; say so and offer to open this one.
+   */
+  function bringBack(id: string, message: string, open: () => void) {
+    if (!sheetInUse.current) return open();
+    toast.error(message, { id: failedToast(id), duration: Infinity, action: { label: "Open", onClick: open } });
+  }
+
   function openSheet(d: ExpenseDraft, wasMinimised: boolean) {
     setNotice(null);
+    toast.dismiss(failedToast(d.id)); // it's being dealt with
     setDraft(d);
     setResumed(wasMinimised);
+    setSettleOpen(false);
     setSheetOpen(true);
   }
 
@@ -108,14 +126,12 @@ export function GroupScreen({
 
   /** Bring the sheet back with what was typed and why it failed; Save retries. */
   function reopenWithError(typed: ExpenseDraft, error: unknown) {
-    saveDraft(groupId, typed); // still unsaved: keep it
-    setResumed(true);
-    setDraft((d) => ({
-      ...typed,
-      error: `Not saved: ${saveErrorMessage(error)} Your details are below; tap Save to try again.`,
-      attempt: nextAttempt(d),
-    }));
-    setSheetOpen(true);
+    const reason = saveErrorMessage(error);
+    const failed = { ...typed, attempt: nextAttempt(typed) };
+    saveDraft(groupId, failed); // still unsaved: keep it
+    bringBack(typed.id, `Not saved: "${typed.description.trim()}". ${reason}`, () =>
+      openSheet({ ...failed, error: `Not saved: ${reason} Your details are below; tap Save to try again.` }, true),
+    );
   }
 
   function save(expense: NewExpense, typed: ExpenseDraft) {
@@ -123,33 +139,33 @@ export function GroupScreen({
     setNotice(null);
     removeDraft(groupId, typed.id);
     if (typed.mode === "add") {
-      createExpense.mutate(expense, { onError: (error) => reopenWithError(typed, error) });
+      createExpense.mutateAsync({ ...expense, retry: Boolean(typed.attempt) }).catch((error) => {
+        // The refetch after a failure may show that it was saved after all, and only the answer got lost.
+        const stored = latestBundle()?.expenses.find((e) => e.id === expense.id);
+        if (!stored || !sameExpense(stored, expense)) reopenWithError(typed, error);
+      });
       return;
     }
-    updateExpense.mutate(
-      { ...expense, expectedVersion: typed.version ?? 1 },
-      {
-        onError: async (error) => {
-          if (!isConflict(error) && !isGone(error)) return reopenWithError(typed, error);
-          // Someone else changed or deleted it first: load the latest and show that.
-          await queryClient.refetchQueries({ queryKey: groupKeys.bundle(groupId) });
-          const latest = queryClient
-            .getQueryData<GroupBundle | null>(groupKeys.bundle(groupId))
-            ?.expenses.find((e) => e.id === expense.id);
-          if (!latest) {
-            setNotice(`"${typed.description.trim() || "That expense"}" was deleted by someone else, so your changes weren't saved.`);
-            return;
-          }
-          setDraft((d) =>
-            draftFromExpense(latest, {
-              error: "Someone else changed this expense while you were editing. These are the latest details; make your change again.",
-              attempt: nextAttempt(d),
-            }),
-          );
-          setSheetOpen(true);
-        },
-      },
-    );
+    updateExpense.mutateAsync({ ...expense, expectedVersion: typed.version ?? 1 }).catch(async (error) => {
+      if (!isConflict(error) && !isGone(error)) return reopenWithError(typed, error);
+      // Someone else changed or deleted it first: load the latest and show that.
+      await queryClient.refetchQueries({ queryKey: groupKeys.bundle(groupId) });
+      const latest = latestBundle()?.expenses.find((e) => e.id === expense.id);
+      const name = typed.description.trim() || "That expense";
+      if (!latest) {
+        setNotice(`"${name}" was deleted by someone else, so your changes weren't saved.`);
+        return;
+      }
+      bringBack(typed.id, `Not saved: someone else changed "${name}" first.`, () =>
+        openSheet(
+          draftFromExpense(latest, {
+            error: "Someone else changed this expense while you were editing. These are the latest details; make your change again.",
+            attempt: nextAttempt(typed),
+          }),
+          false,
+        ),
+      );
+    });
   }
 
   function remove(expenseId: string) {
@@ -184,6 +200,7 @@ export function GroupScreen({
   function openSettle(d: SettleDraft) {
     setNotice(null);
     setSettling(d);
+    setSheetOpen(false);
     setSettleOpen(true);
   }
 
@@ -217,20 +234,16 @@ export function GroupScreen({
     });
     saving.catch((error) => {
       // The refetch after a failure may show that it was saved after all, and only the answer got lost.
-      const latest = queryClient.getQueryData<GroupBundle | null>(groupKeys.bundle(groupId));
-      if (latest?.payments?.some((p) => p.id === payment.id)) return;
+      if (latestBundle()?.payments?.some((p) => p.id === payment.id && samePayment(p, payment))) return;
       toast.dismiss(payment.id);
       const reason = saveErrorMessage(error);
-      const retry = () =>
+      bringBack(payment.id, `Not saved: "${what}". ${reason}`, () =>
         openSettle({
           ...typed,
           error: `Not saved: ${reason} Your details are below; tap Save to try again.`,
           attempt: (typed.attempt ?? 0) + 1,
-        });
-      // Don't replace a sheet they've opened since; offer it instead.
-      if (sheetInUse.current) {
-        toast.error(`Not saved: "${what}". ${reason}`, { duration: Infinity, action: { label: "Open", onClick: retry } });
-      } else retry();
+        }),
+      );
     });
   }
 
