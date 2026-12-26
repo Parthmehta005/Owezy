@@ -13,7 +13,7 @@ _Last updated: 2026-12-26_
 
 ## Status
 
-v1 is live on prod and the M8 redesign is finished and checked on the owner's phone (last commit 2026-11-24, "M8 follow-up: choose light or dark"). M9 (settle up / UPI) has started: the payments table and its functions are on `owezy-dev` (not on prod), and the 295 pgTAP checks up to `update_expense_requires_version` pass there (later ones: see `cap_amounts` below). Payments can be recorded from Balances (Settle up) and count in every balance. Lint, typecheck, build, 300 Vitest tests and 32 Python tests pass. The e2e tests have only run in Chromium since M8, not on the iphone project. Two small follow-ups from v1/M8 are left to the owner: an iPhone home-screen check and Lighthouse on the live site.
+v1 is live on prod and the M8 redesign is finished and checked on the owner's phone (last commit 2026-11-24, "M8 follow-up: choose light or dark"). M9 (settle up / UPI) has started: the payments table and its functions are on `owezy-dev` (not on prod), and the 295 pgTAP checks up to `update_expense_requires_version` pass there (later ones: see `cap_amounts` below). Payments can be recorded from Balances (Settle up) and count in every balance. Lint, typecheck, build, 313 Vitest tests and 32 Python tests pass. The e2e tests have only run in Chromium since M8, not on the iphone project. Two small follow-ups from v1/M8 are left to the owner: an iPhone home-screen check and Lighthouse on the live site.
 
 ## Percent complete
 
@@ -32,7 +32,7 @@ Each item is sized for one cloud session and one small PR on a `claude/...` bran
 1. ~~M9: payments migration + RPCs + RLS + pgTAP tests + types.~~ Done, 2026-12-26.
 2. ~~M9: `core/` balances, pairwise debts and simplify include payments, with unit tests.~~ Done, 2026-12-26.
 3. ~~M9: optional UPI ID on the user's profile, editable in settings.~~ Done, 2026-12-26. It is copied to `members.upi_id`, which the Pay button (item 5) can read. The box stays hidden while the database has no `upi_id` column, so it appears on the live site only after the prod migrations.
-4. ~~M9: Settle up sheet from Balances, with the duplicate warning and Undo.~~ Done, 2026-12-26. **Apply the prod migrations before merging it.** If it is deployed first, the live group screen still works, but rows can't be tapped and Pay says "coming soon" until the migrations are applied (checked against a copy of prod's schema).
+4. ~~M9: Settle up sheet from Balances, with the duplicate warning and Undo.~~ Done, 2026-12-26. Merged and deployed on 2026-12-26, before the prod migrations. Until they are applied, the live group screen still works, but rows can't be tapped and Pay says "coming soon" until the migrations are applied (checked against a copy of prod's schema).
 5. M9: Pay with UPI deep link (`upi://pay` with payee, name, amount, note) + "Did the payment go through?" confirm step.
 6. M9: payment rows in the expense list (tap to edit/delete), summary and balances update at once.
 7. M9: Playwright on both engines (settle in full, partly, Undo, two people at once); then the M9 review in REVIEW.md.
@@ -45,10 +45,8 @@ Each item is sized for one cloud session and one small PR on a `claude/...` bran
 - ~~`update_expense` with no version~~ **Fixed, 2026-12-26** (approved by Parth): a new migration makes an edit with no version a conflict. The app always sends one, so users weren't affected.
 - **Prod is five migrations behind dev** (`payments`, `payment_rpcs`, `update_expense_requires_version`, `cap_amounts`, `upi_ids`). The live app doesn't need them yet, but Settle up (item 4) does. Apply them with `npm run db:push:prod` before any payment screen goes live. Parth's step.
 - ~~Amount limit~~ **Decided by Parth, 2026-12-26:** one expense or payment can be at most ₹10 crore, checked in the app and in the database (`cap_amounts` migration). The migration is applied to `owezy-dev`, where 18 checks of the limit pass; all pgTAP checks pass locally.
-- **e2e, 2026-12-26:** run in the cloud against a throwaway local backend (Postgres, PostgREST and a stand-in for sign-in; not in the repo). Android project in Chromium: all 51 behaviour tests pass, 12 of them for Settle up; the other 2 compare screenshots, which only works on Windows, where their pictures were taken. The iphone project hasn't run since M8. Parth still needs to run `npm run test:e2e` on their computer.
-- **Two older bugs in adding expenses, found 2026-12-26, not fixed yet** (Settle up doesn't have them; the fixes would follow `payment-mutations.ts` and `recordPayment` in `group-screen.tsx`). Needs Parth's go-ahead for a small separate PR:
-  - Add two expenses quickly on a bad connection: if the first one fails, it disappears without a message, because `mutate()` callbacks only run for the latest call.
-  - A save gets through but the reply is lost, so the app says "Not saved". If you then change the amount and save again, the first amount stays, because `create_expense` answers with the stored row and the app doesn't compare it.
+- **e2e, 2026-12-26:** run in the cloud against a throwaway local backend (Postgres, PostgREST and a stand-in for sign-in; not in the repo). Android project in Chromium: all 55 behaviour tests pass, 12 of them for Settle up; the other 2 compare screenshots, which only works on Windows, where their pictures were taken. The iphone project hasn't run since M8. Parth still needs to run `npm run test:e2e` on their computer.
+- ~~Two older bugs in adding expenses~~ **Fixed, 2026-12-26** (approved by Parth): a failed add or edit is no longer lost when another one follows it, and a correction made after a lost reply is saved. Messages with a button (Undo, Open) can now be tapped while a sheet is open.
 - **Owner-only checks (from ROADMAP "Open follow-ups"):** iPhone home-screen check; Lighthouse mobile on the live site after M8.
 - **Prod.** Any prod migration (`db:push:prod`) or Vercel production change waits for the owner.
 - **M9 real-phone check:** the UPI link must be checked on a real Android phone (REVIEW.md M9).

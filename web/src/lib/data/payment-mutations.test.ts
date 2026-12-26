@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import type { Database } from "@/lib/supabase/types";
 import type { BundlePayment, GroupBundle } from "./bundle";
-import { addPayment, removePayment, savePayment, type NewPayment } from "./payment-mutations";
+import { addPayment, removePayment, samePayment, savePayment, type NewPayment } from "./payment-mutations";
 
 const input: NewPayment = { id: "p1", from: "rahul", to: "asha", amountPaise: 50000, date: "2026-12-26" };
 
@@ -68,6 +68,15 @@ describe("the cached payments", () => {
     for (const none of [undefined, null, bundle(null)]) {
       expect(addPayment(none, a)).toBe(none);
       expect(removePayment(none, "a")).toBe(none);
+    }
+  });
+});
+
+describe("samePayment", () => {
+  it("compares everything but the id", () => {
+    expect(samePayment(input, { ...input })).toBe(true);
+    for (const change of [{ from: "neha" }, { to: "neha" }, { amountPaise: 1 }, { date: "2026-12-25" }]) {
+      expect(samePayment(input, { ...input, ...change })).toBe(false);
     }
   });
 });

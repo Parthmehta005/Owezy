@@ -104,7 +104,7 @@ test("a failed save keeps what was typed, and retrying never duplicates", async 
   await expect(page.getByLabel("What was it for?")).toHaveValue("Cab");
   await expect(page.getByTestId("expense-row")).toHaveCount(0); // the optimistic row was rolled back
 
-  // 2. The server saves it, but the reply is lost on the way back.
+  // 2. The server saves it, but neither the reply nor a refresh gets back.
   await page.route(
     rpc,
     async (route) => {
@@ -113,12 +113,14 @@ test("a failed save keeps what was typed, and retrying never duplicates", async 
     },
     { times: 1 },
   );
+  await page.route("**/rest/v1/expenses?*", (route) => route.fulfill({ status: 500, json: { code: "XX000", message: "down" } }));
   const lost = page.waitForEvent("requestfailed", (r) => r.url().includes("/rpc/create_expense"));
   await page.getByRole("button", { name: "Save" }).click();
   await lost;
   await expect(page.getByRole("alert")).toContainText("Not saved");
   await expect(page.getByRole("button", { name: "Save" })).toBeEnabled(); // a second failure must not lock Save
   expect(await storedExpenses(asha, groupId)).toHaveLength(1);
+  await page.unroute("**/rest/v1/expenses?*");
 
   // 3. Retry with a working network: still exactly one expense.
   await page.getByRole("button", { name: "Save" }).click();
@@ -319,3 +321,103 @@ test("an amount over ₹10 crore can't be saved, and says why", async ({ browser
   await expect(save).toBeEnabled();
   await context.close();
 });
+
+test("correcting the amount after a lost reply saves the new amount, once", async ({ browser }, testInfo) => {
+  const { asha, groupId, context, page } = await setUp(browser, testInfo, "correct");
+  const loseReply = () =>
+    page.route(
+      "**/rest/v1/rpc/create_expense",
+      async (route) => {
+        await route.fetch();
+        await route.abort("connectionreset");
+      },
+      { times: 1 },
+    );
+
+  // Saved on the server, but the phone hears nothing back, not even on refresh.
+  await loseReply();
+  await page.route("**/rest/v1/expenses?*", (route) => route.fulfill({ status: 500, json: { code: "XX000", message: "down" } }));
+  await openSheet(page);
+  await page.keyboard.type("100");
+  await page.getByLabel("What was it for?").fill("Cab");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("alert")).toContainText("Not saved");
+  expect((await storedExpenses(asha, groupId)).map((e) => e.total_paise)).toEqual([10000]);
+  await page.unroute("**/rest/v1/expenses?*");
+
+  // The person fixes the amount and tries again, after closing and reopening the app.
+  await page.getByLabel("Amount in rupees").fill("150");
+  await page.reload();
+  await page.getByTestId("resume-draft").click();
+  await expect(page.getByLabel("Amount in rupees")).toHaveValue("150");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("expense-row")).toHaveCount(1);
+  await expect(page.getByTestId("expense-row")).toContainText("₹150");
+  await expect.poll(async () => (await storedExpenses(asha, groupId)).map((e) => e.total_paise)).toEqual([15000]);
+  const [saved] = await storedExpenses(asha, groupId);
+  expect(saved.expense_shares.map((s) => s.share_paise)).toEqual([5000, 5000, 5000]);
+
+  // When the refresh does get through, it shows the expense was saved: nothing to retry.
+  await loseReply();
+  await openSheet(page);
+  await page.keyboard.type("50");
+  await page.getByLabel("What was it for?").fill("Water");
+  const refreshed = page.waitForResponse((r) => r.url().includes("/rest/v1/expenses") && r.ok());
+  await page.getByRole("button", { name: "Save" }).click();
+  await refreshed;
+  await page.waitForTimeout(500); // long enough for a wrong "Not saved" to show up
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByText("Not saved")).toHaveCount(0);
+  await expect(page.getByTestId("resume-draft")).toHaveCount(0);
+  await expect(page.getByTestId("expense-row")).toHaveCount(2);
+  expect(await storedExpenses(asha, groupId)).toHaveLength(2);
+  await context.close();
+});
+
+for (const timing of ["while the next is being typed", "after the next was saved"] as const) {
+  test(`two quick expenses: if the first fails ${timing}, it's kept and says so`, async ({ browser }, testInfo) => {
+    const { asha, groupId, context, page } = await setUp(browser, testInfo, timing.startsWith("while") ? "typing" : "saved");
+    let fail = () => {};
+    const failing = new Promise<void>((resolve) => (fail = resolve));
+    await page.route(
+      "**/rest/v1/rpc/create_expense",
+      async (route) => {
+        await failing;
+        await route.abort("connectionreset");
+      },
+      { times: 1 },
+    );
+    await openSheet(page);
+    await page.keyboard.type("100");
+    await page.getByLabel("What was it for?").fill("First");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("dialog")).toBeHidden();
+
+    await openSheet(page);
+    await page.keyboard.type("200");
+    await page.getByLabel("What was it for?").fill("Second");
+    if (timing === "while the next is being typed") {
+      fail();
+      await expect(page.getByText(/Not saved: "First"/)).toBeVisible();
+      await expect(page.getByLabel("What was it for?")).toHaveValue("Second"); // not replaced under them
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await expect.poll(async () => (await storedExpenses(asha, groupId)).length).toBe(1);
+      await page.getByRole("button", { name: "Open", exact: true }).click();
+    } else {
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.poll(async () => (await storedExpenses(asha, groupId)).length).toBe(1);
+      fail(); // no sheet is open now, so the first one comes straight back
+    }
+
+    await expect(page.getByRole("alert")).toContainText("Not saved");
+    await expect(page.getByLabel("What was it for?")).toHaveValue("First");
+    await expect(page.getByLabel("Amount in rupees")).toHaveValue("100");
+    await expect(page.getByText(/Not saved: "First"/)).toHaveCount(0); // the message has done its job
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByTestId("expense-row")).toHaveCount(2);
+    await expect.poll(async () => (await storedExpenses(asha, groupId)).map((e) => e.description).sort()).toEqual(["First", "Second"]);
+    await expect(page.getByTestId("resume-draft")).toHaveCount(0);
+    await context.close();
+  });
+}

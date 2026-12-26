@@ -130,3 +130,36 @@ test("editing an expense someone else deleted says so", async ({ browser }, test
   await expect(page.getByTestId("expense-row")).toHaveCount(0);
   await context.close();
 });
+
+test("an edit that fails while another expense is being added is kept and says so", async ({ browser }, testInfo) => {
+  const { asha, groupId, expenseId } = await setUp("editfail");
+  const { context, page } = await openGroup(browser, testInfo, asha, groupId);
+  let fail = () => {};
+  const failing = new Promise<void>((resolve) => (fail = resolve));
+  await page.route(
+    "**/rest/v1/rpc/update_expense",
+    async (route) => {
+      await failing;
+      await route.abort("connectionreset");
+    },
+    { times: 1 },
+  );
+  await openRow(page);
+  await page.getByLabel("What was it for?").fill("Late dinner");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.getByRole("button", { name: "Add expense" }).click();
+  await page.getByLabel("What was it for?").fill("Chai");
+  fail();
+  await expect(page.getByText(/Not saved: "Late dinner"/)).toBeVisible();
+  await expect(page.getByLabel("What was it for?")).toHaveValue("Chai");
+  // Opened with the other sheet still up: it takes over and stays open.
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(page.getByLabel("What was it for?")).toHaveValue("Late dinner");
+  await page.waitForTimeout(700);
+  await expect(page.getByLabel("What was it for?")).toHaveValue("Late dinner");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await stored(asha, expenseId))?.description).toBe("Late dinner");
+  await expect(page.getByTestId("resume-draft")).toContainText("Chai"); // kept for later
+  await context.close();
+});

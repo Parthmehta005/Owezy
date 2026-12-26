@@ -14,6 +14,11 @@ export interface NewPayment extends Payment {
   date: string;
 }
 
+/** Whether two copies of a payment say the same thing. */
+export function samePayment(a: Omit<NewPayment, "id">, b: Omit<NewPayment, "id">): boolean {
+  return a.from === b.from && a.to === b.to && a.amountPaise === b.amountPaise && a.date === b.date;
+}
+
 /**
  * Save a new payment, or finish saving one whose earlier attempt got through
  * without the phone hearing back. The server then answers with what that

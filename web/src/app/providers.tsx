@@ -39,7 +39,13 @@ export function Providers({ children }: { children: ReactNode }) {
         position="bottom-center"
         offset={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom))" }}
         mobileOffset={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom))", left: "1rem", right: "1rem" }}
-        toastOptions={{ classNames: { actionButton: "!min-h-11 !px-4 !text-sm !font-semibold" } }}
+        toastOptions={{
+          classNames: {
+            // An open sheet turns off taps on everything behind it, but toasts sit in front.
+            toast: "pointer-events-auto",
+            actionButton: "!min-h-11 !px-4 !text-sm !font-semibold",
+          },
+        }}
       />
     </ThemeProvider>
   );
