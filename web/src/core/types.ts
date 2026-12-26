@@ -13,7 +13,18 @@ export interface Expense {
   shares: Shares;
 }
 
-/** One member's totals. `net = paid - share`: positive gets money back, negative owes. */
+/** Money `from` has already given back to `to`. (A settlement from simplifyDebts becomes one once it's paid.) */
+export interface Payment {
+  from: MemberId;
+  to: MemberId;
+  amountPaise: Paise;
+}
+
+/**
+ * One member's totals. `paid` and `share` count expenses only. `net` is
+ * `paid - share`, plus payments they made, minus payments they received:
+ * positive gets money back, negative owes.
+ */
 export interface Balance {
   paid: Paise;
   share: Paise;
