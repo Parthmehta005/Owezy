@@ -25,6 +25,7 @@ npm run db:push      # apply new migrations to dev
 npm run db:push:prod # prod: dry run; add `-- --apply` to apply (needs .env.prod.local; refuses anything not already on dev)
 npm run db:reset     # wipe dev and re-apply every migration (destroys dev data)
 npm run db:test      # run pgTAP tests in supabase/tests/ (add a word to filter, e.g. -- rls)
+npm run db:test:local # same tests on a throwaway local Postgres; no dev access or secrets (Linux/macOS; needs postgresql-16 + postgresql-16-pgtap)
 npm run db:types     # regenerate src/lib/supabase/types.ts after a schema change
 ```
 

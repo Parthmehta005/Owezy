@@ -14,6 +14,7 @@
     "db:push:prod": "node scripts/supabase-prod.mjs",
     "db:reset": "node scripts/supabase-dev.mjs db reset --no-seed",
     "db:test": "node scripts/db-test.mjs",
+    "db:test:local": "node scripts/db-test-local.mjs",
     "db:types": "node scripts/gen-types.mjs",
     "test:e2e": "playwright test"
   },
