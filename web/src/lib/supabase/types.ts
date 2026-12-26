@@ -138,6 +138,7 @@ export type Database = {
           open_score: number;
           opened_at: string | null;
           sort_order: number;
+          upi_id: string | null;
           user_id: string | null;
         };
         ComputedFields: never;
@@ -150,6 +151,7 @@ export type Database = {
           open_score?: number;
           opened_at?: string | null;
           sort_order?: never;
+          upi_id?: string | null;
           user_id?: string | null;
         };
         Update: {
@@ -161,6 +163,7 @@ export type Database = {
           open_score?: number;
           opened_at?: string | null;
           sort_order?: never;
+          upi_id?: string | null;
           user_id?: string | null;
         };
         Relationships: [
@@ -244,6 +247,7 @@ export type Database = {
           display_name: string;
           id: string;
           last_group_id: string | null;
+          upi_id: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -251,12 +255,14 @@ export type Database = {
           display_name?: string;
           id: string;
           last_group_id?: string | null;
+          upi_id?: string | null;
         };
         Update: {
           created_at?: string;
           display_name?: string;
           id?: string;
           last_group_id?: string | null;
+          upi_id?: string | null;
         };
         Relationships: [
           {
@@ -434,6 +440,7 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      set_upi_id: { Args: { new_upi_id: string }; Returns: string };
       update_expense: {
         Args: {
           description: string;
