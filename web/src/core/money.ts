@@ -6,6 +6,14 @@
 /** An amount in integer paise. */
 export type Paise = number;
 
+/**
+ * The most one expense, payment or share can be: ₹10 crore. Far above any real
+ * bill, and low enough that adding up a group's amounts always stays exact.
+ * The database enforces the same limit (see the cap_amounts migration).
+ */
+export const MAX_AMOUNT_PAISE: Paise = 10_000_000_000;
+const TOO_LARGE = "The most you can enter is ₹10 crore.";
+
 const AMOUNT_PATTERN = /^(\d+)(?:\.(\d{1,2}))?$/;
 
 // Indian digit grouping (12,00,000). Integer rupees only, so no float rounding.
@@ -37,13 +45,24 @@ export function parseAmount(text: string, { allowZero = false } = {}): Paise {
   }
   const [, rupees, fraction = ""] = match;
   const paise = Number(rupees) * 100 + Number(fraction.padEnd(2, "0"));
-  if (!Number.isSafeInteger(paise)) {
-    throw new Error("Amount is too large.");
+  if (paise > MAX_AMOUNT_PAISE) {
+    throw new Error(TOO_LARGE);
   }
   if (paise === 0 && !allowZero) {
     throw new Error("Amount must be greater than 0.");
   }
   return paise;
+}
+
+/** What to tell someone under an amount field, or null if it's fine or still empty. */
+export function amountProblem(text: string): string | null {
+  if (text.trim() === "") return null;
+  try {
+    parseAmount(text);
+    return null;
+  } catch (error) {
+    return (error as Error).message === TOO_LARGE ? TOO_LARGE : "Enter an amount like 450 or 99.50";
+  }
 }
 
 /** Format paise as "₹12,00,000.50"; negative values get a leading "-" ("-₹1.50"). */

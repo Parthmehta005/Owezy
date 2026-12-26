@@ -89,7 +89,7 @@ describe("buildShares", () => {
 
   it("unequal: an unreadable amount is a problem", () => {
     expect(buildShares({ mode: "unequal", totalPaise: 1000, amounts: { A: null, B: 1000 } }).problem).toBe(
-      "One of the amounts isn't a number.",
+      "One of the amounts isn't valid.",
     );
   });
 

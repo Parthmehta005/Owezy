@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertPaise, formatInr, formatRupees, parseAmount, toAmountInput } from "./money";
+import { amountProblem, assertPaise, formatInr, formatRupees, MAX_AMOUNT_PAISE, parseAmount, toAmountInput } from "./money";
 
 describe("parseAmount", () => {
   // test_logic.py: TestMoney.test_parse_valid_amounts
@@ -48,8 +48,37 @@ describe("parseAmount", () => {
     expect(() => parseAmount("0")).toThrow("Amount must be greater than 0.");
   });
 
+  it("accepts up to ₹10 crore and rejects one paisa more", () => {
+    expect(MAX_AMOUNT_PAISE).toBe(10_00_00_000 * 100);
+    expect(parseAmount("10,00,00,000")).toBe(MAX_AMOUNT_PAISE);
+    expect(parseAmount("9,99,99,999.99")).toBe(MAX_AMOUNT_PAISE - 1);
+    expect(() => parseAmount("10,00,00,000.01")).toThrow("The most you can enter is ₹10 crore.");
+    // A person's share has the same limit.
+    expect(() => parseAmount("10,00,00,001", { allowZero: true })).toThrow("The most you can enter is ₹10 crore.");
+  });
+
   it("rejects amounts too large to represent exactly", () => {
-    expect(() => parseAmount("99999999999999999999")).toThrow("Amount is too large.");
+    expect(() => parseAmount("99999999999999999999")).toThrow("The most you can enter is ₹10 crore.");
+  });
+
+  it("caps low enough that a group's totals always stay exact", () => {
+    // Every balance is at most the sum of all amounts, so this many of the
+    // largest ones still add up exactly.
+    expect(Number.isSafeInteger(MAX_AMOUNT_PAISE * 900_000)).toBe(true);
+  });
+});
+
+describe("amountProblem", () => {
+  it("is null for a good amount, and for one not typed yet", () => {
+    for (const text of ["450", "99.50", "10,00,00,000", "", "  "]) expect(amountProblem(text)).toBeNull();
+  });
+
+  it("gives an example when the text isn't an amount", () => {
+    for (const text of ["abc", "0", "-5", "1.234", "."]) expect(amountProblem(text)).toBe("Enter an amount like 450 or 99.50");
+  });
+
+  it("says what the limit is when the amount is over it", () => {
+    for (const text of ["10,00,00,001", "99999999999999999999"]) expect(amountProblem(text)).toBe("The most you can enter is ₹10 crore.");
   });
 });
 

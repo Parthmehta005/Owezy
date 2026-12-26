@@ -302,3 +302,20 @@ test("swiping the sheet away minimises it; Cancel asks before throwing anything 
   expect(await storedExpenses(asha, groupId)).toEqual([]);
   await context.close();
 });
+
+test("an amount over ₹10 crore can't be saved, and says why", async ({ browser }, testInfo) => {
+  const { context, page } = await setUp(browser, testInfo, "cap");
+  await openSheet(page);
+  await page.getByLabel("What was it for?").fill("Villa");
+  const amount = page.getByLabel("Amount in rupees");
+  const save = page.getByRole("button", { name: "Save" });
+
+  await amount.fill("100000001");
+  await expect(page.getByText("The most you can enter is ₹10 crore.")).toBeVisible();
+  await expect(save).toBeDisabled();
+
+  await amount.fill("100000000");
+  await expect(page.getByText("The most you can enter is ₹10 crore.")).toBeHidden();
+  await expect(save).toBeEnabled();
+  await context.close();
+});

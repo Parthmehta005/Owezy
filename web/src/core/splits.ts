@@ -72,7 +72,7 @@ export function buildShares(
 
   const entries = Object.entries(input.amounts);
   if (entries.some(([, v]) => v === null)) {
-    return { shares: null, remainingPaise: null, problem: "One of the amounts isn't a number." };
+    return { shares: null, remainingPaise: null, problem: "One of the amounts isn't valid." };
   }
   const assigned = entries.reduce((sum, [, v]) => sum + (v ?? 0), 0);
   if (!input.totalPaise) return { shares: null, remainingPaise: null, problem: null };
