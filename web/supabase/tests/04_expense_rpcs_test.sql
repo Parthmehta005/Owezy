@@ -1,6 +1,6 @@
 -- create_expense, update_expense, delete_expense, restore_expense.
 begin;
-select plan(40);
+select plan(41);
 
 -- Asha is in group 1 (with placeholders Rahul and Neha); Bilal is in group 2.
 insert into auth.users (id, email) values
@@ -125,6 +125,10 @@ select throws_ok($$select public.update_expense(pg_temp.e(), null, 'X', pg_temp.
 select results_eq($$select (public.restore_expense(pg_temp.e())).deleted_at is null, (select count(*)::int from public.expense_shares where expense_id = pg_temp.e())$$,
   $$values (true, 2)$$, 'restore brings the expense back with its shares');
 select is((select version from public.expenses where id = pg_temp.e()), 4, 'delete and restore each bump the version');
+
+select set_config('request.jwt.claims', '', true);
+select throws_ok($$select public.update_expense(pg_temp.e(), 4, 'X', pg_temp.asha(), 90000, 'equal', pg_temp.equal900())$$,
+  '42501', 'You must be signed in.', 'update needs a signed-in user');
 
 -- ------------------------------------------------ signed out
 reset role;
