@@ -13,7 +13,7 @@ _Last updated: 2026-12-26_
 
 ## Status
 
-v1 is live on prod and the M8 redesign is finished and checked on the owner's phone (last commit 2026-11-24, "M8 follow-up: choose light or dark"). M9 (settle up / UPI) has started: the payments table and its functions are on `owezy-dev` (not on prod), and all 295 pgTAP checks pass there. Nothing in the app uses payments yet. Lint, typecheck, build, 199 Vitest tests and 32 Python tests pass. The e2e tests have not been run since M8. Two small follow-ups from v1/M8 are left to the owner: an iPhone home-screen check and Lighthouse on the live site.
+v1 is live on prod and the M8 redesign is finished and checked on the owner's phone (last commit 2026-11-24, "M8 follow-up: choose light or dark"). M9 (settle up / UPI) has started: the payments table and its functions are on `owezy-dev` (not on prod), and all 295 pgTAP checks pass there. The balance calculations count payments too, but no screen loads or records them yet. Lint, typecheck, build, 236 Vitest tests and 32 Python tests pass. The e2e tests have not been run since M8. Two small follow-ups from v1/M8 are left to the owner: an iPhone home-screen check and Lighthouse on the live site.
 
 ## Percent complete
 
@@ -23,16 +23,16 @@ v1 is live on prod and the M8 redesign is finished and checked on the owner's ph
 
 - M1 Setup; M2 core logic port + tests; M3 database schema, RLS and RPCs; M4 auth and groups; M5 expenses (mobile-first); M6 balances view; M7 polish and deploy (live on prod, Lighthouse 99/100, Android install verified).
 - M8 A better UI: design tokens (cobalt / burnt orange, Plus Jakarta Sans), avatars, frecency default group, whole rupees, redesigned group / balances / add screens, unequal auto-fill, minimise and resume an expense, light motion, screenshot tests, light/dark/system switch.
-- M9, in progress: `payments` table, row-level security and create/edit/delete/restore RPCs, with 122 pgTAP checks and 11 two-phone race tests; regenerated types; `npm run db:test:local`, which runs all database tests without the dev project.
+- M9, in progress: `payments` table, row-level security and create/edit/delete/restore RPCs, with 122 pgTAP checks and 11 two-phone race tests; regenerated types; `npm run db:test:local`, which runs all database tests without the dev project. Balances and debts in `core/` count payments.
 
 ## Next steps
 
-Each item is sized for one cloud session and one small PR on a `claude/...` branch. M9 is approved (2026-12-23). Start at item 2.
+Each item is sized for one cloud session and one small PR on a `claude/...` branch. M9 is approved (2026-12-23). Start at item 3.
 
 1. ~~M9: payments migration + RPCs + RLS + pgTAP tests + types.~~ Done, 2026-12-26.
-2. M9: `core/` balances, pairwise debts and simplify include payments, with unit tests (including "settling everything brings all to zero"). Fully testable in the cloud.
+2. ~~M9: `core/` balances, pairwise debts and simplify include payments, with unit tests.~~ Done, 2026-12-26.
 3. M9: optional UPI ID on the user's profile (validated `name@bank`), editable in settings.
-4. M9: Settle up sheet from Balances (who pays whom, prefilled editable amount, date; a warning before saving a likely duplicate; optimistic with Undo). Also change the "is part of an expense, so they can't be removed" message in group settings, since a payment now blocks removal too.
+4. M9: Settle up sheet from Balances (who pays whom, prefilled editable amount, date; a warning before saving a likely duplicate; optimistic with Undo). Also change the "is part of an expense, so they can't be removed" message in group settings, since a payment now blocks removal too. `fetchGroupBundle` starts loading payments here and `lib/balances-view.ts` passes them to `core/`, so **apply the prod migrations before merging it**, or the live group screen breaks.
 5. M9: Pay with UPI deep link (`upi://pay` with payee, name, amount, note) + "Did the payment go through?" confirm step.
 6. M9: payment rows in the expense list (tap to edit/delete), summary and balances update at once.
 7. M9: Playwright on both engines (settle in full, partly, Undo, two people at once); then the M9 review in REVIEW.md.
@@ -44,6 +44,7 @@ Each item is sized for one cloud session and one small PR on a `claude/...` bran
 - ~~Duplicate payments~~ **Decided by Parth, 2026-12-26:** if a payment looks like one already recorded (same two people, amount and date), the Settle up sheet warns, for example "Asha already recorded ₹700 today", and still lets you save it.
 - ~~`update_expense` with no version~~ **Fixed, 2026-12-26** (approved by Parth): a new migration makes an edit with no version a conflict. The app always sends one, so users weren't affected.
 - **Prod is three migrations behind dev** (`payments`, `payment_rpcs`, `update_expense_requires_version`). The live app doesn't need them yet. Apply them with `npm run db:push:prod` before any payment screen goes live. Parth's step.
+- **Old limit, not changed:** two expenses near the largest amount the app accepts (about ₹90 lakh crore) make the balance calculation fail, which would break that group's screen. Payments have the same limit. TODO(Parth): cap amounts at something sensible, such as ₹100 crore?
 - **Owner-only checks (from ROADMAP "Open follow-ups"):** iPhone home-screen check; Lighthouse mobile on the live site after M8.
 - **Prod.** Any prod migration (`db:push:prod`) or Vercel production change waits for the owner.
 - **M9 real-phone check:** the UPI link must be checked on a real Android phone (REVIEW.md M9).
