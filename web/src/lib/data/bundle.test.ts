@@ -8,8 +8,8 @@ const GROUP = "10000000-0000-0000-0000-000000000001";
 const rows = {
   groups: { id: GROUP, name: "Goa trip" },
   members: [
-    { id: "asha", display_name: "Asha", user_id: "user-asha", avatar_url: null },
-    { id: "rahul", display_name: "Rahul", user_id: null, avatar_url: null },
+    { id: "asha", display_name: "Asha", user_id: "user-asha", avatar_url: null, upi_id: "asha@okaxis" },
+    { id: "rahul", display_name: "Rahul", user_id: null, avatar_url: null, upi_id: null },
   ],
   expenses: [],
   payments: [
@@ -50,5 +50,43 @@ describe("fetchGroupBundle: payments", () => {
 
   it("fails on any other error, rather than showing balances without the payments", async () => {
     await expect(fetchGroupBundle(client({ payments: { code: "57014" } }), GROUP, "user-asha")).rejects.toEqual({ code: "57014" });
+  });
+});
+
+describe("fetchGroupBundle: UPI IDs", () => {
+  it("come with the members", async () => {
+    const bundle = await fetchGroupBundle(client(), GROUP, "user-asha");
+    expect(bundle?.members.map((m) => [m.displayName, m.upiId])).toEqual([["Asha", "asha@okaxis"], ["Rahul", null]]);
+  });
+
+  /** A database without the upi_id column: asking for it fails the whole query. */
+  function withoutColumn(secondError: { code: string } | null = null) {
+    const asked: string[] = [];
+    const usual = client();
+    const from = (table: string) => {
+      if (table !== "members") return usual.from(table as "groups");
+      return {
+        select: (columns: string) => {
+          asked.push(columns);
+          const error = columns.includes("upi_id") ? { code: "42703" } : secondError;
+          const data = error ? null : rows.members.map(({ id, display_name, user_id, avatar_url }) => ({ id, display_name, user_id, avatar_url }));
+          const query = { eq: () => query, order: async () => ({ data, error }) };
+          return query;
+        },
+      };
+    };
+    return { asked, supabase: { from } as unknown as SupabaseClient<Database> };
+  }
+
+  it("are all missing, and the group still loads, from a database that can't store them", async () => {
+    const { asked, supabase } = withoutColumn();
+    const bundle = await fetchGroupBundle(supabase, GROUP, "user-asha");
+    expect(bundle?.members.map((m) => [m.displayName, m.upiId])).toEqual([["Asha", null], ["Rahul", null]]);
+    expect(asked).toHaveLength(2);
+  });
+
+  it("don't hide any other failure", async () => {
+    await expect(fetchGroupBundle(client({ members: { code: "57014" } }), GROUP, "user-asha")).rejects.toEqual({ code: "57014" });
+    await expect(fetchGroupBundle(withoutColumn({ code: "57014" }).supabase, GROUP, "user-asha")).rejects.toEqual({ code: "57014" });
   });
 });
