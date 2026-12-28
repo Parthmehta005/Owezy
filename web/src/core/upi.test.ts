@@ -66,6 +66,10 @@ describe("upiPayLink", () => {
     expect([...params.get("tn")!].length).toBeLessThanOrEqual(50);
   });
 
+  it("escapes the text itself, as UPI apps read the link as it is", () => {
+    expect(upiPayLink({ ...payment, name: "Asha K", note: "गोवा" })).toMatch(/&pn=Asha%20K&am=700\.00&cu=INR&tn=(%[0-9A-F]{2})+$/);
+  });
+
   it("always has a name and a note", () => {
     const params = new URL(upiPayLink({ ...payment, name: "🌴", note: "🎉" })).searchParams;
     expect(params.get("pn")).toBe("asha.k");

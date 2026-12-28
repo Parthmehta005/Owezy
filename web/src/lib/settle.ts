@@ -19,6 +19,8 @@ export interface SettleDraft {
   error?: string;
   /** Failed attempts so far; each one remounts the form so Save works again. */
   attempt?: number;
+  /** Opened in a UPI app; the person still has to say whether it went through. */
+  asking?: boolean;
 }
 
 /** A sheet filled in to settle a debt in full, today. */
@@ -63,12 +65,18 @@ export function findDuplicate(
   );
 }
 
-/** "Asha already recorded this ₹700 payment for today. Save it again?" */
-export function duplicateText(duplicate: BundlePayment, meId: MemberId | null, name: (id: MemberId) => string, today: string): string {
+/** "Asha already recorded this ₹700 payment for today. Save it again?" (or "Pay again?", before opening a UPI app). */
+export function duplicateText(
+  duplicate: BundlePayment,
+  meId: MemberId | null,
+  name: (id: MemberId) => string,
+  today: string,
+  question = "Save it again?",
+): string {
   const day = dateLabel(duplicate.date, today).replace(/^(Today|Yesterday)$/, (d) => d.toLowerCase());
   const payment = `this ${formatRupees(duplicate.amountPaise)} payment`;
   const { recordedBy } = duplicate;
   // Someone who has left the group since can't be named.
-  if (recordedBy === null) return `T${payment.slice(1)} is already recorded for ${day}. Save it again?`;
-  return `${recordedBy === meId ? "You" : name(recordedBy)} already recorded ${payment} for ${day}. Save it again?`;
+  if (recordedBy === null) return `T${payment.slice(1)} is already recorded for ${day}. ${question}`;
+  return `${recordedBy === meId ? "You" : name(recordedBy)} already recorded ${payment} for ${day}. ${question}`;
 }

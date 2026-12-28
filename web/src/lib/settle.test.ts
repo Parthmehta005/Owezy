@@ -78,6 +78,10 @@ describe("duplicateText", () => {
     expect(text({ date: "2026-12-20" })).toBe("Asha already recorded this ₹700 payment for Sun, 20 Dec. Save it again?");
   });
 
+  it("asks about paying, before money moves", () => {
+    expect(duplicateText(saved, "rahul", name, TODAY, "Pay again?")).toBe("Asha already recorded this ₹700 payment for today. Pay again?");
+  });
+
   it("copes with someone who has left the group", () => {
     expect(text({ recordedBy: null })).toBe("This ₹700 payment is already recorded for today. Save it again?");
   });

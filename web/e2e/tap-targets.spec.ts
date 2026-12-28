@@ -119,6 +119,30 @@ test("every tap target is at least 44px tall", async ({ browser }, testInfo) => 
   await join.getByText("You're invited to").waitFor();
   await check(join, "join");
 
-  await Promise.all([anon.close(), a.close(), b.close()]);
+  // Paying someone who has a UPI ID, as someone who owes her.
+  const owes = await createDevUser("tap-rahul", "Rahul");
+  expect((await asha.api.rpc("set_upi_id", { new_upi_id: "asha@okaxis" })).error).toBeNull();
+  const { data: rahul } = await asha.api.from("members").select("id, group_id").eq("display_name", "Rahul").single();
+  expect((await owes.api.rpc("join_group", { code: invite.split("/").pop()!, claim_member_id: rahul!.id })).error).toBeNull();
+  const r = await phoneFor(browser, testInfo, owes);
+  const pay = await r.newPage();
+  const hydrated = pay.waitForRequest((q) => q.url().includes("/rest/v1/rpc/record_group_open"));
+  await pay.goto(`/g/${rahul!.group_id}`);
+  await hydrated;
+  await pay.getByRole("tab", { name: "Balances" }).click();
+  await pay.getByRole("button", { name: "Pay Asha" }).click();
+  await pay.getByRole("button", { name: "Copy UPI ID" }).waitFor();
+  await pay.waitForTimeout(500);
+  await check(pay, "settle up sheet with UPI");
+  // Don't really follow the link: a desktop browser would ask to open an app.
+  await pay.evaluate(() => window.addEventListener("click", (e) => (e.target as Element).closest('a[href^="upi:"]') && e.preventDefault()));
+  await pay.getByRole("link", { name: /with UPI$/ }).click();
+  await pay.getByRole("button", { name: "Yes, record it" }).waitFor();
+  await check(pay, "did the payment go through?");
+  await pay.getByRole("button", { name: "Close" }).click();
+  await pay.getByTestId("ask-paid").waitFor();
+  await check(pay, "group with a payment to ask about");
+
+  await Promise.all([anon.close(), a.close(), b.close(), r.close()]);
   expect(problems).toEqual({});
 });

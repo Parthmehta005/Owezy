@@ -60,7 +60,7 @@ describe("fetchGroupBundle: UPI IDs", () => {
   });
 
   /** A database without the upi_id column: asking for it fails the whole query. */
-  function withoutColumn(secondError: { code: string } | null = null) {
+  function withoutColumn(secondError: { code: string } | null = null, firstError = { code: "42703" }) {
     const asked: string[] = [];
     const usual = client();
     const from = (table: string) => {
@@ -68,7 +68,7 @@ describe("fetchGroupBundle: UPI IDs", () => {
       return {
         select: (columns: string) => {
           asked.push(columns);
-          const error = columns.includes("upi_id") ? { code: "42703" } : secondError;
+          const error = columns.includes("upi_id") ? firstError : secondError;
           const data = error ? null : rows.members.map(({ id, display_name, user_id, avatar_url }) => ({ id, display_name, user_id, avatar_url }));
           const query = { eq: () => query, order: async () => ({ data, error }) };
           return query;
@@ -87,6 +87,8 @@ describe("fetchGroupBundle: UPI IDs", () => {
 
   it("don't hide any other failure", async () => {
     await expect(fetchGroupBundle(client({ members: { code: "57014" } }), GROUP, "user-asha")).rejects.toEqual({ code: "57014" });
+    // Even if asking again without UPI IDs would work: they'd vanish from the screen.
+    await expect(fetchGroupBundle(withoutColumn(null, { code: "57014" }).supabase, GROUP, "user-asha")).rejects.toEqual({ code: "57014" });
     await expect(fetchGroupBundle(withoutColumn({ code: "57014" }).supabase, GROUP, "user-asha")).rejects.toEqual({ code: "57014" });
   });
 });
