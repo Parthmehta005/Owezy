@@ -119,30 +119,42 @@ test("every tap target is at least 44px tall", async ({ browser }, testInfo) => 
   await join.getByText("You're invited to").waitFor();
   await check(join, "join");
 
-  // Paying someone who has a UPI ID, as someone who owes her.
-  const owes = await createDevUser("tap-rahul", "Rahul");
-  expect((await asha.api.rpc("set_upi_id", { new_upi_id: "asha@okaxis" })).error).toBeNull();
-  const { data: rahul } = await asha.api.from("members").select("id, group_id").eq("display_name", "Rahul").single();
-  expect((await owes.api.rpc("join_group", { code: invite.split("/").pop()!, claim_member_id: rahul!.id })).error).toBeNull();
-  const r = await phoneFor(browser, testInfo, owes);
-  const pay = await r.newPage();
-  const hydrated = pay.waitForRequest((q) => q.url().includes("/rest/v1/rpc/record_group_open"));
-  await pay.goto(`/g/${rahul!.group_id}`);
-  await hydrated;
-  await pay.getByRole("tab", { name: "Balances" }).click();
-  await pay.getByRole("button", { name: "Pay Asha" }).click();
-  await pay.getByRole("button", { name: "Copy UPI ID" }).waitFor();
-  await pay.waitForTimeout(500);
-  await check(pay, "settle up sheet with UPI");
-  // Don't really follow the link: a desktop browser would ask to open an app.
-  await pay.evaluate(() => window.addEventListener("click", (e) => (e.target as Element).closest('a[href^="upi:"]') && e.preventDefault()));
-  await pay.getByRole("link", { name: /with UPI$/ }).click();
-  await pay.getByRole("button", { name: "Yes, record it" }).waitFor();
-  await check(pay, "did the payment go through?");
-  await pay.getByRole("button", { name: "Close" }).click();
-  await pay.getByTestId("ask-paid").waitFor();
-  await check(pay, "group with a payment to ask about");
-
-  await Promise.all([anon.close(), a.close(), b.close(), r.close()]);
+  await Promise.all([anon.close(), a.close(), b.close()]);
   expect(problems).toEqual({});
+});
+
+test("paying with UPI: every tap target is at least 44px tall", async ({ browser }, testInfo) => {
+  // Rahul owes Asha, who has a UPI ID.
+  const [asha, rahul] = [await createDevUser("tapu-asha", "Asha"), await createDevUser("tapu-rahul", "Rahul")];
+  await asha.api.rpc("set_upi_id", { new_upi_id: "asha@okaxis" });
+  const { data: groupId } = await asha.api.rpc("create_group", { group_name: "Tap test", my_name: "Asha", other_names: ["Rahul"] });
+  const { data: members } = await asha.api.from("members").select("id, display_name").eq("group_id", groupId);
+  const id = (name: string) => members!.find((m) => m.display_name === name)!.id;
+  const { data: group } = await asha.api.from("groups").select("invite_code").eq("id", groupId).single();
+  await rahul.api.rpc("join_group", { code: group!.invite_code, claim_member_id: id("Rahul") });
+  const { error } = await asha.api.rpc("create_expense", {
+    group_id: groupId, description: "Dinner", payer_member_id: id("Asha"), total_paise: 70000, split_type: "unequal", shares: { [id("Rahul")]: 70000 },
+  });
+  expect(error).toBeNull();
+
+  const context = await phoneFor(browser, testInfo, rahul);
+  const page = await context.newPage();
+  const hydrated = page.waitForRequest((r) => r.url().includes("/rest/v1/rpc/record_group_open"));
+  await page.goto(`/g/${groupId}`);
+  await hydrated;
+  await page.getByRole("tab", { name: "Balances" }).click();
+  await page.getByRole("button", { name: "Pay Asha" }).click();
+  await page.getByRole("button", { name: "Copy UPI ID" }).waitFor();
+  await page.waitForTimeout(500);
+  expect(await smallTargets(page)).toEqual([]);
+
+  // Don't really follow the link: a desktop browser would ask to open an app, and block taps until answered.
+  await page.evaluate(() => window.addEventListener("click", (e) => (e.target as Element).closest('a[href^="upi:"]') && e.preventDefault()));
+  await page.getByRole("link", { name: /with UPI$/ }).click();
+  await page.getByRole("button", { name: "Yes, record it" }).waitFor();
+  expect(await smallTargets(page)).toEqual([]);
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByTestId("ask-paid").waitFor();
+  expect(await smallTargets(page)).toEqual([]);
+  await context.close();
 });
