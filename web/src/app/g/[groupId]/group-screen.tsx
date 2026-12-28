@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Pencil, Plus, ReceiptText, Settings } from "lucide-react";
+import { Pencil, Plus, ReceiptText, Settings, Smartphone } from "lucide-react";
 import { indiaDate } from "@/core/dates";
 import { formatRupees } from "@/core/money";
 import { AvatarColors } from "@/components/avatar";
@@ -36,6 +36,7 @@ import type { GroupSummary } from "@/lib/data/groups";
 import { useGroupBundle } from "@/lib/data/use-group-bundle";
 import { draftToResume, removeDraft, saveDraft, useDrafts } from "@/lib/expense-drafts";
 import { paymentText, settleDraft, type SettleDraft } from "@/lib/settle";
+import { paymentToAskAbout, removeWaiting, saveWaiting, useWaitingPayments } from "@/lib/upi-waiting";
 
 /** The message for a save that failed, one per expense or payment. */
 const failedToast = (id: string) => `failed:${id}`;
@@ -68,6 +69,8 @@ export function GroupScreen({
   const [resumed, setResumed] = useState(false);
   // Minimised expenses, kept on the phone until saved or discarded.
   const drafts = useDrafts(groupId);
+  // Payments started in a UPI app, until they say how it went.
+  const waitingPayments = useWaitingPayments(groupId);
   const keyboardPrimer = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState("expenses");
   const [simplify, setSimplify] = useState(false);
@@ -89,6 +92,12 @@ export function GroupScreen({
       simplified: debtLines(bundle, simplifiedDebts(bundle, balances)),
     };
   }, [bundle]);
+
+  // Once a payment is on the server there is nothing left to ask, even if the
+  // app was closed before it heard back.
+  useEffect(() => {
+    for (const p of bundle?.payments ?? []) if (!p.pending && p.id in waitingPayments) removeWaiting(groupId, p.id);
+  }, [bundle, groupId, waitingPayments]);
 
   const nextAttempt = (d: ExpenseDraft | null) => (d?.attempt ?? 0) + 1;
 
@@ -206,16 +215,29 @@ export function GroupScreen({
 
   function startSettling(line: DebtLine) {
     // A day may have passed since the screen opened, so ask for today again.
-    openSettle(settleDraft(line, indiaDate(new Date())));
+    const now = indiaDate(new Date());
+    // They may have paid this in a UPI app already: ask, rather than offer to pay it a second time.
+    const unanswered = bundle && line.from === bundle.meId ? paymentToAskAbout(waitingPayments, bundle, line.to) : null;
+    openSettleFresh(unanswered ? { ...unanswered, today: now } : settleDraft(line, now));
+  }
+
+  function openSettleFresh(d: SettleDraft) {
+    openSettle(d);
     // Someone may have recorded this already: get their payment in time to warn.
     if (savingPayments(queryClient, groupId) === 0) void refetch();
   }
 
   function recordPayment(payment: NewPayment, typed: SettleDraft) {
     setSettleOpen(false);
+    // Paid in a UPI app: remember it, as last typed, until it is safely recorded.
+    if (typed.asking) saveWaiting(groupId, typed);
     const name = (id: string) => bundle?.members.find((m) => m.id === id)?.displayName ?? "Someone";
     const what = `${paymentText(payment, bundle?.meId ?? null, name)} ${formatRupees(payment.amountPaise)}`;
     const saving = createPayment.mutateAsync(payment);
+    saving.then(
+      () => removeWaiting(groupId, payment.id),
+      () => {}, // handled below
+    );
     toast(what, {
       id: payment.id,
       duration: 6000,
@@ -234,13 +256,16 @@ export function GroupScreen({
     });
     saving.catch((error) => {
       // The refetch after a failure may show that it was saved after all, and only the answer got lost.
-      if (latestBundle()?.payments?.some((p) => p.id === payment.id && samePayment(p, payment))) return;
+      if (latestBundle()?.payments?.some((p) => p.id === payment.id && samePayment(p, payment))) {
+        removeWaiting(groupId, payment.id);
+        return;
+      }
       toast.dismiss(payment.id);
       const reason = saveErrorMessage(error);
       bringBack(payment.id, `Not saved: "${what}". ${reason}`, () =>
         openSettle({
           ...typed,
-          error: `Not saved: ${reason} Your details are below; tap Save to try again.`,
+          error: `Not saved: ${reason} Your details are below; tap ${typed.asking ? '"Yes, record it"' : "Save"} to try again.`,
           attempt: (typed.attempt ?? 0) + 1,
         }),
       );
@@ -248,6 +273,7 @@ export function GroupScreen({
   }
 
   const resumable = draftToResume(drafts);
+  const toAskAbout = bundle && paymentToAskAbout(waitingPayments, bundle);
 
   // A refresh found the group gone for this user (e.g. they left on another device).
   if (!bundle) {
@@ -349,25 +375,42 @@ export function GroupScreen({
         Add expense
       </Button>
 
-      {/* A minimised expense waits here until it's saved or discarded. */}
-      {!sheetOpen && resumable && (
-        <button
-          type="button"
-          data-testid="resume-draft"
-          onClick={() => {
-            keyboardPrimer.current?.focus();
-            openSheet(resumable, true);
-          }}
-          className="fixed right-[max(1rem,calc((100vw-480px)/2+1rem))] bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-[max(1rem,calc((100vw-480px)/2+1rem))] z-20 flex min-h-12 items-center gap-3 rounded-2xl border bg-card px-4 text-left shadow-lg"
-        >
-          <Pencil aria-hidden className="size-4 shrink-0 text-primary" />
-          <span className="min-w-0 flex-1 truncate text-sm">
-            <span className="font-bold">{resumable.mode === "edit" ? "Continue editing" : "Continue expense"}</span>
-            {resumable.amountText.trim() && <span className="text-muted-foreground"> · ₹{resumable.amountText.trim()}</span>}
-            {resumable.description.trim() && <span className="text-muted-foreground"> · {resumable.description.trim()}</span>}
-          </span>
-        </button>
-      )}
+      {/* What is unfinished waits here, above the + button. */}
+      <div className="fixed right-[max(1rem,calc((100vw-480px)/2+1rem))] bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-[max(1rem,calc((100vw-480px)/2+1rem))] z-20 flex flex-col gap-2">
+        {/* A payment made in a UPI app, until they say how it went. */}
+        {!sheetOpen && !settleOpen && toAskAbout && (
+          <button
+            type="button"
+            data-testid="ask-paid"
+            onClick={() => openSettleFresh({ ...toAskAbout, today: indiaDate(new Date()) })}
+            className="flex min-h-12 items-center gap-3 rounded-2xl border bg-card px-4 text-left shadow-lg"
+          >
+            <Smartphone aria-hidden className="size-4 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1 truncate text-sm font-bold">
+              Did you pay {bundle.members.find((m) => m.id === toAskAbout.to)?.displayName} ₹{toAskAbout.amountText.trim()}?
+            </span>
+          </button>
+        )}
+        {/* A minimised expense, until it's saved or discarded. */}
+        {!sheetOpen && resumable && (
+          <button
+            type="button"
+            data-testid="resume-draft"
+            onClick={() => {
+              keyboardPrimer.current?.focus();
+              openSheet(resumable, true);
+            }}
+            className="flex min-h-12 items-center gap-3 rounded-2xl border bg-card px-4 text-left shadow-lg"
+          >
+            <Pencil aria-hidden className="size-4 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1 truncate text-sm">
+              <span className="font-bold">{resumable.mode === "edit" ? "Continue editing" : "Continue expense"}</span>
+              {resumable.amountText.trim() && <span className="text-muted-foreground"> · ₹{resumable.amountText.trim()}</span>}
+              {resumable.description.trim() && <span className="text-muted-foreground"> · {resumable.description.trim()}</span>}
+            </span>
+          </button>
+        )}
+      </div>
 
       {draft && (
         <ExpenseSheet
@@ -395,7 +438,10 @@ export function GroupScreen({
           owedPaise={
             (simplify ? view?.simplified : view?.raw)?.find((l) => l.from === settling.from && l.to === settling.to)?.amountPaise ?? 0
           }
+          groupName={bundle.group.name}
           onSave={recordPayment}
+          onPayStarted={(d) => saveWaiting(groupId, d)}
+          onNotPaid={(id) => removeWaiting(groupId, id)}
         />
       )}
     </AvatarColors>

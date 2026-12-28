@@ -17,6 +17,8 @@ export interface BundleMember {
   isMe: boolean;
   /** Their sign-in photo, if any (fellow members only). */
   avatarUrl: string | null;
+  /** Where to pay them, if they have added it (fellow members only). */
+  upiId: string | null;
 }
 
 export interface BundleExpense {
@@ -66,6 +68,18 @@ export interface GroupBundle {
 /** PostgREST's (or Postgres's) way of saying the table doesn't exist. */
 const NO_SUCH_TABLE = ["PGRST205", "42P01"];
 
+/** Members in order. A database without UPI IDs yet (see `payments` above) still gives the rest. */
+async function fetchMembers(supabase: SupabaseClient<Database>, groupId: string) {
+  const members = await supabase
+    .from("members")
+    .select("id, display_name, user_id, avatar_url, upi_id")
+    .eq("group_id", groupId)
+    .order("sort_order");
+  if (members.error?.code !== "42703") return members; // no such column
+  const without = await supabase.from("members").select("id, display_name, user_id, avatar_url").eq("group_id", groupId).order("sort_order");
+  return without.error ? without : { ...without, data: without.data.map((m) => ({ ...m, upi_id: null })) };
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const groupKeys = {
@@ -81,7 +95,7 @@ export async function fetchGroupBundle(
   if (!UUID.test(groupId)) return null;
   const [groupRes, membersRes, expensesRes, paymentsRes] = await Promise.all([
     supabase.from("groups").select("id, name").eq("id", groupId).maybeSingle(),
-    supabase.from("members").select("id, display_name, user_id, avatar_url").eq("group_id", groupId).order("sort_order"),
+    fetchMembers(supabase, groupId),
     supabase
       .from("expenses")
       .select(
@@ -112,6 +126,7 @@ export async function fetchGroupBundle(
     isPlaceholder: m.user_id === null,
     isMe: m.user_id === userId,
     avatarUrl: m.avatar_url,
+    upiId: m.upi_id,
   }));
 
   const memberOfUser = new Map(membersRes.data.flatMap((m) => (m.user_id ? [[m.user_id, m.id] as const] : [])));

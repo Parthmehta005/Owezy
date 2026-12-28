@@ -1,3 +1,5 @@
+import { assertPaise, type Paise } from "./money";
+
 /**
  * UPI IDs ("asha@okaxis"), used to pay someone from a UPI app. Pure: no I/O.
  * The database checks the same format (see the upi_ids migration).
@@ -31,4 +33,28 @@ export function upiIdProblem(text: string): string | null {
   } catch (error) {
     return (error as Error).message;
   }
+}
+
+/** Letters (any script), digits, spaces, "." and "-" only: UPI apps can reject a link with anything else. */
+function plainText(text: string, maxLength: number): string {
+  const plain = text.replace(/[^\p{L}\p{M}\p{N} .-]/gu, " ").replace(/ +/g, " ").trim();
+  return [...plain].slice(0, maxLength).join("").trim();
+}
+
+/**
+ * A link that opens the phone's UPI app with the payment filled in. The app
+ * doesn't report back, so whoever opens it has to say how it went.
+ */
+export function upiPayLink({ upiId, name, amountPaise, note }: { upiId: string; name: string; amountPaise: Paise; note: string }): string {
+  assertPaise(amountPaise);
+  const amount = `${Math.floor(amountPaise / 100)}.${String(amountPaise % 100).padStart(2, "0")}`;
+  // Not URLSearchParams: it writes "+" for spaces and "%40" for "@", which some apps show or reject.
+  const query = [
+    `pa=${upiId}`, // safe as it is: see UPI_ID_PATTERN
+    `pn=${encodeURIComponent(plainText(name, 50) || upiId.split("@")[0])}`,
+    `am=${amount}`,
+    "cu=INR",
+    `tn=${encodeURIComponent(plainText(note, 50) || "Owezy")}`,
+  ];
+  return `upi://pay?${query.join("&")}`;
 }
