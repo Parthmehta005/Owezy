@@ -36,15 +36,24 @@ export async function savePayment(supabase: SupabaseClient<Database>, groupId: s
   });
   if (error) throw error;
   if (stored.amount_paise === input.amountPaise && stored.payment_date === input.date) return;
-  const { error: updateError } = await supabase.rpc("update_payment", {
+  await updatePayment(supabase, { ...input, expectedVersion: stored.version });
+}
+
+export interface PaymentEdit extends NewPayment {
+  /** The version the edit was based on; the server rejects it (PT409) if it has changed since. */
+  expectedVersion: number;
+}
+
+export async function updatePayment(supabase: SupabaseClient<Database>, input: PaymentEdit): Promise<void> {
+  const { error } = await supabase.rpc("update_payment", {
     payment_id: input.id,
-    expected_version: stored.version,
+    expected_version: input.expectedVersion,
     from_member_id: input.from,
     to_member_id: input.to,
     amount_paise: input.amountPaise,
     payment_date: input.date,
   });
-  if (updateError) throw updateError;
+  if (error) throw error;
 }
 
 /** Newest date first, then newest added first, as the server returns them. */
@@ -111,7 +120,47 @@ export function useCreatePayment(groupId: string) {
   });
 }
 
-/** Undo recording a payment: gone at once, back if the server refuses. */
+/** Correct a payment: changed at once (marked pending), and back as it was if the save fails. */
+export function useUpdatePayment(groupId: string) {
+  const cache = usePaymentCache(groupId);
+  return useMutation({
+    mutationKey: mutationKey(groupId),
+    networkMode: "always",
+    mutationFn: (input: PaymentEdit) => updatePayment(createClient(), input),
+    onMutate: async ({ id, from, to, amountPaise, date }) => {
+      await cache.cancel();
+      const previous = cache.get()?.payments?.find((p) => p.id === id);
+      if (previous) cache.change((bundle) => addPayment(bundle, { ...previous, from, to, amountPaise, date, pending: true }));
+      return { previous };
+    },
+    onError: (_error, _input, context) => {
+      const previous = context?.previous;
+      if (previous) cache.change((bundle) => addPayment(bundle, previous));
+    },
+    onSettled: cache.refresh,
+  });
+}
+
+/** Undo a delete: back at once, gone again if the server refuses. */
+export function useRestorePayment(groupId: string) {
+  const cache = usePaymentCache(groupId);
+  return useMutation({
+    mutationKey: mutationKey(groupId),
+    networkMode: "always",
+    mutationFn: async (payment: BundlePayment) => {
+      const { error } = await createClient().rpc("restore_payment", { payment_id: payment.id });
+      if (error) throw error;
+    },
+    onMutate: async (payment) => {
+      await cache.cancel();
+      cache.change((bundle) => addPayment(bundle, { ...payment, pending: true }));
+    },
+    onError: (_error, payment) => cache.change((bundle) => removePayment(bundle, payment.id)),
+    onSettled: cache.refresh,
+  });
+}
+
+/** Delete a payment, or undo recording it: gone at once, back if the server refuses. */
 export function useDeletePayment(groupId: string) {
   const cache = usePaymentCache(groupId);
   return useMutation({
