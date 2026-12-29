@@ -225,11 +225,11 @@ test("a delete or an Undo that fails says so and shows what is true", async ({ b
     await route.fetch();
     await route.abort("connectionreset");
   });
-  await page.route(rpc("restore"), (route) => route.abort("internetdisconnected"));
   await open(page);
   await page.getByRole("button", { name: "Delete payment" }).click();
   await expect.poll(async () => (await stored(asha, paymentId))?.deleted_at ?? null).not.toBeNull();
   await expect(row(page)).toHaveCount(0);
+  await page.route("**/rest/v1/**", (route) => route.abort("internetdisconnected")); // no connection at all, so no refresh either
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByText(/Couldn't bring back "Rahul paid you ₹300"/)).toBeVisible();
   await expect(row(page)).toHaveCount(0);
@@ -240,14 +240,14 @@ test("a delete or an Undo that fails says so and shows what is true", async ({ b
 test("a correction that fails is kept to try again; one whose answer got lost isn't asked about", async ({ browser }, testInfo) => {
   const { rahul, groupId, paymentId } = await setUp("pefail");
   const { context, page } = await openGroup(browser, testInfo, rahul, groupId);
-  await page.route(rpc("update"), (route) => route.abort("internetdisconnected"));
+  await page.route("**/rest/v1/**", (route) => route.abort("internetdisconnected")); // no connection at all, so no refresh either
   await open(page);
   await amount(page).fill("500");
   await save(page).click();
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText("Your change is below; tap Save to try again.");
   await expect(amount(page)).toHaveValue("500");
   await expect(summary(page)).toHaveText(/You owe\s*₹400/); // back to what is true
-  await page.unroute(rpc("update"));
+  await page.unroute("**/rest/v1/**");
   await save(page).click();
   await expect.poll(async () => (await stored(rahul, paymentId))?.amount_paise).toBe(50000);
   await expect(row(page)).not.toHaveAttribute("data-pending");
@@ -265,6 +265,79 @@ test("a correction that fails is kept to try again; one whose answer got lost is
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page.getByRole("alert").filter({ hasText: "Not saved" })).toHaveCount(0);
   expect((await stored(rahul, paymentId))?.version).toBe(3);
+  await context.close();
+});
+
+test("with the phone offline, nothing vanishes without saying so", async ({ browser }, testInfo) => {
+  const { rahul, groupId, paymentId } = await setUp("poff");
+  const { context, page } = await openGroup(browser, testInfo, rahul, groupId);
+  const notSaved = page.getByRole("dialog").getByRole("alert");
+
+  // Correcting one.
+  await open(page);
+  await amount(page).fill("500");
+  await context.setOffline(true);
+  await save(page).click();
+  await expect(notSaved).toContainText("Check your connection");
+  await expect(amount(page)).toHaveValue("500");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(row(page)).toContainText("₹300");
+
+  // Deleting one.
+  await open(page);
+  await page.getByRole("button", { name: "Delete payment" }).click();
+  await expect(page.getByText(/Couldn't delete "You paid Asha ₹300"/)).toBeVisible();
+  await expect(row(page)).toHaveCount(1);
+
+  // Recording one; it is saved once the connection is back.
+  await page.getByRole("tab", { name: "Balances" }).click();
+  await page.getByRole("button", { name: "Settle up: You owe Asha ₹400" }).click();
+  await save(page).click();
+  await expect(notSaved).toContainText("Check your connection");
+  await context.setOffline(false);
+  await save(page).click();
+  await expect(summary(page)).toHaveText("All settled");
+  await expect.poll(async () => (await rahul.api.from("payments").select("id").eq("group_id", groupId)).data?.length).toBe(2);
+  expect((await stored(rahul, paymentId))?.version).toBe(1);
+  await context.close();
+});
+
+test("a correction that fails while another sheet is open is offered, not forced", async ({ browser }, testInfo) => {
+  const { rahul, groupId, paymentId } = await setUp("pbusy");
+  const { context, page } = await openGroup(browser, testInfo, rahul, groupId);
+  let fail = () => {};
+  await page.route(rpc("update"), async (route) => {
+    await new Promise<void>((resolve) => (fail = resolve));
+    await route.abort("internetdisconnected");
+  });
+  const failed = page.getByText(/Not saved: your change to "You paid Asha ₹300"/);
+  const failBehindAnotherSheet = async () => {
+    const sent = page.waitForRequest(rpc("update"));
+    await save(page).click();
+    await sent;
+    await page.getByRole("button", { name: "Add expense" }).click();
+    await expect(page.getByLabel("What was it for?")).toBeVisible();
+    fail();
+    await expect(failed).toBeVisible();
+    await expect(page.getByLabel("What was it for?")).toBeVisible(); // still theirs
+  };
+
+  await open(page);
+  await amount(page).fill("500");
+  await failBehindAnotherSheet();
+  await page.getByRole("button", { name: "Open" }).click();
+  const sheet = page.getByRole("dialog", { name: "Edit payment" });
+  await expect(sheet.getByLabel("Amount in rupees")).toHaveValue("500");
+
+  // Opening the payment itself deals with it too, so the message goes.
+  await failBehindAnotherSheet();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await open(page);
+  await expect(amount(page)).toHaveValue("300");
+  await expect(failed).toHaveCount(0);
+  expect((await stored(rahul, paymentId))?.version).toBe(1);
   await context.close();
 });
 
@@ -289,6 +362,38 @@ test("two people correcting it at once: the second sees the first's change", asy
   await expect(page.getByTestId("settle-hint")).toHaveText("It was ₹350.");
   await save(page).click();
   await expect.poll(() => stored(asha, paymentId)).toMatchObject({ amount_paise: 50000, version: 3 });
+  await context.close();
+});
+
+test("a conflict shows the latest details even while another payment is still saving", async ({ browser }, testInfo) => {
+  const { asha, rahul, groupId, ids, paymentId } = await setUp("pconf2");
+  const { context, page } = await openGroup(browser, testInfo, asha, groupId);
+  let finish = () => {};
+  await page.route(rpc("create"), async (route) => {
+    await new Promise<void>((resolve) => (finish = resolve));
+    await route.continue();
+  });
+  const { error } = await rahul.api.rpc("update_payment", {
+    payment_id: paymentId, expected_version: 1, from_member_id: ids.Rahul, to_member_id: ids.Asha, amount_paise: 35000,
+  });
+  expect(error).toBeNull();
+
+  // The sheet refreshes the group as it opens; keep Asha's phone on the old details.
+  let stale = true;
+  await page.route("**/rest/v1/payments?**", (route) => (stale ? route.abort() : route.continue()));
+  await page.getByRole("tab", { name: "Balances" }).click();
+  await page.getByRole("button", { name: "Settle up: Rahul owes you ₹400" }).click();
+  await amount(page).fill("50");
+  await save(page).click();
+  await page.getByRole("tab", { name: "Expenses" }).click();
+  await expect(row(page).filter({ hasText: "₹50" })).toHaveAttribute("data-pending", "true");
+  await row(page).filter({ hasText: "₹300" }).getByRole("button").click();
+  await amount(page).fill("500");
+  stale = false;
+  await save(page).click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("has changed since you opened it");
+  await expect(amount(page)).toHaveValue("350");
+  finish();
   await context.close();
 });
 
@@ -317,8 +422,9 @@ test("a payment just recorded can be corrected; its old Undo is gone", async ({ 
   await open(page); // waits for it to be saved
   await amount(page).fill("650");
   await save(page).click();
+  // Gone at once, not only when its 6 seconds are up.
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0, { timeout: 1000 });
   await expect(row(page)).toContainText("₹650");
-  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
   await expect(summary(page)).toHaveText(/You owe\s*₹50/);
   await context.close();
 });

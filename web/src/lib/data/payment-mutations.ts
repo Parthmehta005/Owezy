@@ -87,9 +87,13 @@ function usePaymentCache(groupId: string) {
     cancel: () => queryClient.cancelQueries({ queryKey: key }),
     change: (update: (bundle: GroupBundle | null | undefined) => GroupBundle | null | undefined) =>
       queryClient.setQueryData<GroupBundle | null>(key, update),
-    // The last one to finish refetches for all of them.
+    // The last one to finish refetches for all of them. A failed save is only
+    // reported after this, as the refetch may show it was saved after all. But
+    // with no connection the refetch can't finish, so don't wait for it long.
     refresh: async () => {
-      if (savingPayments(queryClient, groupId) === 1) await queryClient.invalidateQueries({ queryKey: key });
+      if (savingPayments(queryClient, groupId) !== 1) return;
+      const refetched = queryClient.invalidateQueries({ queryKey: key });
+      await Promise.race([refetched, new Promise((resolve) => setTimeout(resolve, 2000))]);
     },
   };
 }

@@ -47,8 +47,8 @@ export function SettleSheet({ open, ...props }: SettleProps & { open: boolean })
           (e.currentTarget as HTMLElement).focus();
         }}
       >
-        {/* Remount per draft (and version) so a retry starts from what was typed. */}
-        <SettleForm key={`${props.draft.id}:${props.draft.original?.version ?? 0}:${props.draft.attempt ?? 0}`} {...props} />
+        {/* Remount per draft so a retry starts from what was typed. */}
+        <SettleForm key={`${props.draft.id}:${props.draft.attempt ?? 0}`} {...props} />
       </DrawerContent>
     </Drawer>
   );
