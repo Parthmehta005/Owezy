@@ -4,7 +4,7 @@ import { formatRupees, toAmountInput, type Paise } from "@/core/money";
 import type { Debt, MemberId, Payment } from "@/core/types";
 import type { BundlePayment } from "@/lib/data/bundle";
 
-/** What the sheet starts from: a debt to settle, or a payment whose save failed. */
+/** What the sheet starts from: a debt to settle, a payment to correct, or either again after a failed save. */
 export interface SettleDraft {
   /** Generated here and kept across retries, so the server can't record it twice. */
   id: string;
@@ -21,11 +21,19 @@ export interface SettleDraft {
   attempt?: number;
   /** Opened in a UPI app; the person still has to say whether it went through. */
   asking?: boolean;
+  /** The payment as it was, when correcting one that is already recorded. */
+  original?: BundlePayment;
 }
 
 /** A sheet filled in to settle a debt in full, today. */
 export function settleDraft(debt: Debt, today: string): SettleDraft {
   return { id: crypto.randomUUID(), from: debt.from, to: debt.to, amountText: toAmountInput(debt.amountPaise), date: today, today };
+}
+
+/** A sheet filled in with a recorded payment, to correct or delete it. */
+export function editPaymentDraft(payment: BundlePayment, today: string): SettleDraft {
+  const { id, from, to, date, amountPaise } = payment;
+  return { id, from, to, amountText: toAmountInput(amountPaise), date, today, original: payment };
 }
 
 /** "You paid Neha", "Rahul paid you", "Bilal paid Neha". */

@@ -18,7 +18,7 @@ import { PullToRefresh } from "@/components/pull-to-refresh";
 import { SettleSheet } from "@/components/settle-sheet";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { groupKeys, type GroupBundle } from "@/lib/data/bundle";
+import { groupKeys, type BundlePayment, type GroupBundle } from "@/lib/data/bundle";
 import {
   isConflict,
   isGone,
@@ -30,12 +30,20 @@ import {
   useUpdateExpense,
   type NewExpense,
 } from "@/lib/data/expense-mutations";
-import { samePayment, savingPayments, useCreatePayment, useDeletePayment, type NewPayment } from "@/lib/data/payment-mutations";
+import {
+  samePayment,
+  savingPayments,
+  useCreatePayment,
+  useDeletePayment,
+  useRestorePayment,
+  useUpdatePayment,
+  type NewPayment,
+} from "@/lib/data/payment-mutations";
 import { debtLines, groupBalances, mySummary, rawDebts, simplifiedDebts, type DebtLine } from "@/lib/balances-view";
 import type { GroupSummary } from "@/lib/data/groups";
 import { useGroupBundle } from "@/lib/data/use-group-bundle";
 import { draftToResume, removeDraft, saveDraft, useDrafts } from "@/lib/expense-drafts";
-import { paymentText, settleDraft, type SettleDraft } from "@/lib/settle";
+import { editPaymentDraft, paymentText, settleDraft, type SettleDraft } from "@/lib/settle";
 import { paymentToAskAbout, removeWaiting, saveWaiting, useWaitingPayments } from "@/lib/upi-waiting";
 
 /** The message for a save that failed, one per expense or payment. */
@@ -60,7 +68,9 @@ export function GroupScreen({
   const deleteExpense = useDeleteExpense(groupId);
   const restoreExpense = useRestoreExpense(groupId);
   const createPayment = useCreatePayment(groupId);
+  const updatePayment = useUpdatePayment(groupId);
   const deletePayment = useDeletePayment(groupId);
+  const restorePayment = useRestorePayment(groupId);
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
   const [today] = useState(() => indiaDate(new Date()));
@@ -208,6 +218,7 @@ export function GroupScreen({
 
   function openSettle(d: SettleDraft) {
     setNotice(null);
+    toast.dismiss(failedToast(d.id)); // it's being dealt with
     setSettling(d);
     setSheetOpen(false);
     setSettleOpen(true);
@@ -227,12 +238,77 @@ export function GroupScreen({
     if (savingPayments(queryClient, groupId) === 0) void refetch();
   }
 
+  /** "Rahul paid you ₹700" */
+  function describePayment(payment: NewPayment) {
+    const name = (id: string) => bundle?.members.find((m) => m.id === id)?.displayName ?? "Someone";
+    return `${paymentText(payment, bundle?.meId ?? null, name)} ${formatRupees(payment.amountPaise)}`;
+  }
+
+  /** What the phone has for a payment now (see latestBundle). */
+  const latestPayment = (id: string) => latestBundle()?.payments?.find((p) => p.id === id);
+
+  function correctPayment(payment: NewPayment, typed: SettleDraft, original: BundlePayment) {
+    setSettleOpen(false);
+    if (samePayment(original, payment)) return; // nothing to save
+    toast.dismiss(payment.id); // an Undo for how it was
+    updatePayment.mutateAsync({ ...payment, expectedVersion: original.version }).catch(async (error) => {
+      const changedSince = isConflict(error) || isGone(error);
+      if (changedSince) await queryClient.refetchQueries({ queryKey: groupKeys.bundle(groupId) });
+      const latest = latestPayment(payment.id);
+      // It was saved after all, and only the answer got lost.
+      if (latest && latest.version !== original.version && samePayment(latest, payment)) return;
+      const what = describePayment(original);
+      const attempt = (typed.attempt ?? 0) + 1;
+      if (!changedSince) {
+        const reason = saveErrorMessage(error);
+        bringBack(payment.id, `Not saved: your change to "${what}". ${reason}`, () =>
+          openSettle({ ...typed, attempt, error: `Not saved: ${reason} Your change is below; tap Save to try again.` }),
+        );
+      } else if (!latest) {
+        setNotice(`"${what}" was deleted by someone else, so your change wasn't saved.`);
+      } else {
+        bringBack(payment.id, `Not saved: "${what}" has changed since you opened it.`, () =>
+          openSettle({
+            ...editPaymentDraft(latest, typed.today),
+            attempt,
+            error: "This payment has changed since you opened it. These are the latest details; make your change again.",
+          }),
+        );
+      }
+    });
+  }
+
+  function removePayment(payment: BundlePayment) {
+    setSettleOpen(false);
+    setNotice(null);
+    const what = describePayment(payment);
+    const deleting = deletePayment.mutateAsync(payment.id);
+    deleting.catch((error) => {
+      if (latestPayment(payment.id)) toast.error(`Couldn't delete "${what}". ${saveErrorMessage(error)}`, { id: payment.id, action: null });
+    });
+    toast(`Deleted "${what}"`, {
+      id: payment.id, // replaces the one from recording it, if that is still showing
+      duration: 6000,
+      action: {
+        label: "Undo",
+        onClick: async () => {
+          // Wait for the delete to land first, or it could arrive after the undo.
+          try {
+            await deleting;
+          } catch {
+            if (latestPayment(payment.id)) return; // it was never deleted
+          }
+          restorePayment.mutateAsync(payment).catch((error) => toast.error(`Couldn't bring back "${what}". ${saveErrorMessage(error)}`));
+        },
+      },
+    });
+  }
+
   function recordPayment(payment: NewPayment, typed: SettleDraft) {
     setSettleOpen(false);
     // Paid in a UPI app: remember it, as last typed, until it is safely recorded.
     if (typed.asking) saveWaiting(groupId, typed);
-    const name = (id: string) => bundle?.members.find((m) => m.id === id)?.displayName ?? "Someone";
-    const what = `${paymentText(payment, bundle?.meId ?? null, name)} ${formatRupees(payment.amountPaise)}`;
+    const what = describePayment(payment);
     const saving = createPayment.mutateAsync(payment);
     saving.then(
       () => removeWaiting(groupId, payment.id),
@@ -326,7 +402,7 @@ export function GroupScreen({
             <TabsTrigger value="balances">Balances</TabsTrigger>
           </TabsList>
           <TabsContent value="expenses" className="flex flex-col text-base">
-            {bundle.expenses.length === 0 ? (
+            {bundle.expenses.length === 0 && !bundle.payments?.length ? (
               <section aria-labelledby="expenses-heading" className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-center">
                 <span aria-hidden className="mb-2 flex size-14 items-center justify-center rounded-2xl bg-accent text-accent-foreground">
                   <ReceiptText className="size-7" />
@@ -339,9 +415,11 @@ export function GroupScreen({
             ) : (
               <ExpenseList
                 expenses={bundle.expenses}
+                payments={bundle.payments ?? []}
                 members={bundle.members}
                 meId={bundle.meId}
                 onSelect={(e) => openSheet(drafts[e.id] ?? draftFromExpense(e), e.id in drafts)}
+                onSelectPayment={(p) => openSettle(editPaymentDraft(p, indiaDate(new Date())))}
               />
             )}
           </TabsContent>
@@ -439,7 +517,8 @@ export function GroupScreen({
             (simplify ? view?.simplified : view?.raw)?.find((l) => l.from === settling.from && l.to === settling.to)?.amountPaise ?? 0
           }
           groupName={bundle.group.name}
-          onSave={recordPayment}
+          onSave={(payment, typed) => (typed.original ? correctPayment(payment, typed, typed.original) : recordPayment(payment, typed))}
+          onDelete={removePayment}
           onPayStarted={(d) => saveWaiting(groupId, d)}
           onNotPaid={(id) => removeWaiting(groupId, id)}
         />

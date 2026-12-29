@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import type { Database } from "@/lib/supabase/types";
 import type { BundlePayment, GroupBundle } from "./bundle";
-import { addPayment, removePayment, samePayment, savePayment, type NewPayment } from "./payment-mutations";
+import { addPayment, removePayment, samePayment, savePayment, updatePayment, type NewPayment } from "./payment-mutations";
 
 const input: NewPayment = { id: "p1", from: "rahul", to: "asha", amountPaise: 50000, date: "2026-12-26" };
 
@@ -44,6 +44,20 @@ describe("savePayment", () => {
     await expect(savePayment(client({ error: { code: "42501" } }).supabase, "g", input)).rejects.toEqual({ code: "42501" });
     const second = client({ data: { ...stored, amount_paise: 1 } }, { error: { code: "PT409" } });
     await expect(savePayment(second.supabase, "g", input)).rejects.toEqual({ code: "PT409" });
+  });
+});
+
+describe("updatePayment", () => {
+  it("sends the change with the version it was based on", async () => {
+    const { calls, supabase } = client({});
+    await updatePayment(supabase, { ...input, expectedVersion: 4 });
+    expect(calls).toEqual([
+      ["update_payment", { payment_id: "p1", expected_version: 4, from_member_id: "rahul", to_member_id: "asha", amount_paise: 50000, payment_date: "2026-12-26" }],
+    ]);
+  });
+
+  it("fails if the server refuses", async () => {
+    await expect(updatePayment(client({ error: { code: "PT409" } }).supabase, { ...input, expectedVersion: 1 })).rejects.toEqual({ code: "PT409" });
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BundlePayment } from "@/lib/data/bundle";
-import { duplicateText, findDuplicate, paymentText, settleDraft, settleHint } from "./settle";
+import { duplicateText, editPaymentDraft, findDuplicate, paymentText, settleDraft, settleHint } from "./settle";
 
 const names: Record<string, string> = { asha: "Asha", rahul: "Rahul", neha: "Neha" };
 const name = (id: string) => names[id];
@@ -16,6 +16,15 @@ describe("settleDraft", () => {
     const draft = settleDraft(debt, TODAY);
     expect(draft).toEqual({ id: expect.any(String), from: "rahul", to: "asha", amountText: "123456.78", date: TODAY, today: TODAY });
     expect(settleDraft(debt, TODAY).id).not.toBe(draft.id);
+  });
+});
+
+describe("editPaymentDraft", () => {
+  it("starts from the payment as recorded, and remembers it", () => {
+    const old = { ...saved, amountPaise: 25050, date: "2026-12-20", version: 3 };
+    expect(editPaymentDraft(old, TODAY)).toEqual({
+      id: "p1", from: "rahul", to: "asha", amountText: "250.50", date: "2026-12-20", today: TODAY, original: old,
+    });
   });
 });
 

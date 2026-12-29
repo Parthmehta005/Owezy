@@ -123,7 +123,7 @@ test("every tap target is at least 44px tall", async ({ browser }, testInfo) => 
   expect(problems).toEqual({});
 });
 
-test("paying with UPI: every tap target is at least 44px tall", async ({ browser }, testInfo) => {
+test("paying with UPI and correcting a payment: every tap target is at least 44px tall", async ({ browser }, testInfo) => {
   // Rahul owes Asha, who has a UPI ID.
   const [asha, rahul] = [await createDevUser("tapu-asha", "Asha"), await createDevUser("tapu-rahul", "Rahul")];
   await asha.api.rpc("set_upi_id", { new_upi_id: "asha@okaxis" });
@@ -155,6 +155,18 @@ test("paying with UPI: every tap target is at least 44px tall", async ({ browser
   expect(await smallTargets(page)).toEqual([]);
   await page.getByRole("button", { name: "Close" }).click();
   await page.getByTestId("ask-paid").waitFor();
+  expect(await smallTargets(page)).toEqual([]);
+
+  // The payment in the list, and correcting it.
+  await page.getByTestId("ask-paid").click();
+  await page.getByRole("button", { name: "Yes, record it" }).click();
+  await page.getByRole("tab", { name: "Expenses" }).click();
+  await page.getByTestId("payment-row").getByRole("button").click();
+  await page.getByRole("button", { name: "Delete payment" }).waitFor();
+  await page.waitForTimeout(500);
+  expect(await smallTargets(page)).toEqual([]);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
   expect(await smallTargets(page)).toEqual([]);
   await context.close();
 });
