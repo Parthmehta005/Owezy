@@ -12,7 +12,7 @@ import { addDays, dateLabel } from "@/core/dates";
 import { amountProblem, formatRupees, parseAmount, type Paise } from "@/core/money";
 import { upiPayLink } from "@/core/upi";
 import type { BundleMember, BundlePayment } from "@/lib/data/bundle";
-import type { NewPayment } from "@/lib/data/payment-mutations";
+import { samePayment, type NewPayment } from "@/lib/data/payment-mutations";
 import { duplicateText, findDuplicate, paymentText, settleHint, type SettleDraft } from "@/lib/settle";
 
 interface SettleProps {
@@ -27,13 +27,15 @@ interface SettleProps {
   groupName: string;
   onClose: () => void;
   onSave: (payment: NewPayment, draft: SettleDraft) => void;
+  /** Delete the payment being corrected. */
+  onDelete: (payment: BundlePayment) => void;
   /** The UPI app is being opened for this payment. */
   onPayStarted: (draft: SettleDraft) => void;
   /** They said the payment in the UPI app didn't go through. */
   onNotPaid: (draftId: string) => void;
 }
 
-/** Record that one member paid another, from a row in Balances. */
+/** Record that one member paid another, from a row in Balances; or correct or delete such a payment. */
 export function SettleSheet({ open, ...props }: SettleProps & { open: boolean }) {
   return (
     <Drawer open={open} onOpenChange={(o) => !o && props.onClose()} repositionInputs={false}>
@@ -45,14 +47,14 @@ export function SettleSheet({ open, ...props }: SettleProps & { open: boolean })
           (e.currentTarget as HTMLElement).focus();
         }}
       >
-        {/* Remount per draft so a retry starts from what was typed. */}
-        <SettleForm key={`${props.draft.id}:${props.draft.attempt ?? 0}`} {...props} />
+        {/* Remount per draft (and version) so a retry starts from what was typed. */}
+        <SettleForm key={`${props.draft.id}:${props.draft.original?.version ?? 0}:${props.draft.attempt ?? 0}`} {...props} />
       </DrawerContent>
     </Drawer>
   );
 }
 
-function SettleForm({ draft, members, meId, payments, owedPaise, groupName, onClose, onSave, onPayStarted, onNotPaid }: SettleProps) {
+function SettleForm({ draft, members, meId, payments, owedPaise, groupName, onClose, onSave, onDelete, onPayStarted, onNotPaid }: SettleProps) {
   const [amountText, setAmountText] = useState(draft.amountText);
   const [date, setDate] = useState(draft.date);
   const [duplicate, setDuplicate] = useState<{ payment: BundlePayment; before: "save" | "pay" } | null>(null);
@@ -68,7 +70,13 @@ function SettleForm({ draft, members, meId, payments, owedPaise, groupName, onCl
   } catch {
     // Not a valid amount yet; `problem` says why once there's something to say.
   }
-  const hint = savedHint ?? (amount === null ? null : settleHint(amount, owedPaise));
+  const { original } = draft;
+  let hint = savedHint;
+  if (hint === null && amount !== null) {
+    if (!original) hint = settleHint(amount, owedPaise);
+    // What is owed already counts this payment, so say what is being changed instead.
+    else hint = amount === original.amountPaise ? "" : `It was ${formatRupees(original.amountPaise)}.`;
+  }
 
   const byId = new Map(members.map((m) => [m.id, m]));
   const name = (id: string) => byId.get(id)?.displayName ?? "Someone";
@@ -76,7 +84,8 @@ function SettleForm({ draft, members, meId, payments, owedPaise, groupName, onCl
   function save({ evenIfDuplicate }: { evenIfDuplicate: boolean }) {
     if (amount === null || savedHint !== null) return; // a second tap before the sheet closes does nothing
     const payment: NewPayment = { id: draft.id, from: draft.from, to: draft.to, amountPaise: amount, date };
-    const same = evenIfDuplicate ? null : findDuplicate(payments, payment);
+    const unchanged = original && samePayment(original, payment);
+    const same = evenIfDuplicate || unchanged ? null : findDuplicate(payments, payment);
     setDuplicate(same && { payment: same, before: "save" });
     if (same) return;
     setSavedHint(hint);
@@ -84,7 +93,7 @@ function SettleForm({ draft, members, meId, payments, owedPaise, groupName, onCl
   }
 
   // Only your own payments: you can't pay from someone else's account.
-  const upiId = draft.from === meId ? (byId.get(draft.to)?.upiId ?? null) : null;
+  const upiId = draft.from === meId && !original ? (byId.get(draft.to)?.upiId ?? null) : null;
   const payLink = upiId && amount !== null ? upiPayLink({ upiId, name: name(draft.to), amountPaise: amount, note: groupName }) : null;
 
   /** On tapping a link that opens the UPI app (the browser follows it unless it's stopped here). */
@@ -118,7 +127,7 @@ function SettleForm({ draft, members, meId, payments, owedPaise, groupName, onCl
         <Button type="button" variant="ghost" className="px-2" onClick={onClose}>
           {asking ? "Close" : "Cancel"}
         </Button>
-        <DrawerTitle className="truncate text-base font-bold">Settle up</DrawerTitle>
+        <DrawerTitle className="truncate text-base font-bold">{original ? "Edit payment" : "Settle up"}</DrawerTitle>
         <Button
           type="submit"
           disabled={amount === null || savedHint !== null}
@@ -128,7 +137,9 @@ function SettleForm({ draft, members, meId, payments, owedPaise, groupName, onCl
           Save
         </Button>
       </div>
-      <DrawerDescription className="sr-only">Record a payment between two people in the group.</DrawerDescription>
+      <DrawerDescription className="sr-only">
+        {original ? "Change or delete this payment." : "Record a payment between two people in the group."}
+      </DrawerDescription>
       {asking && !duplicate && (
         <div role="group" aria-labelledby="upi-question" className="mx-4 mb-2 rounded-2xl bg-card p-4 shadow-sm">
           <p id="upi-question" className="font-bold">
@@ -155,7 +166,7 @@ function SettleForm({ draft, members, meId, payments, owedPaise, groupName, onCl
       {duplicate && (
         <div role="alertdialog" aria-label="Already recorded?" className="mx-4 mb-2 flex flex-wrap items-center gap-2 rounded-2xl bg-card p-3 shadow-sm">
           <p className="w-full text-sm font-semibold">
-            {duplicateText(duplicate.payment, meId, name, draft.today, duplicate.before === "pay" ? "Pay again?" : undefined)}
+            {duplicateText(duplicate.payment, meId, name, draft.today, duplicate.before === "pay" ? "Pay again?" : original && "Save anyway?")}
           </p>
           <span className="flex-1" />
           <Button type="button" variant="ghost" onClick={() => setDuplicate(null)}>
@@ -163,7 +174,7 @@ function SettleForm({ draft, members, meId, payments, owedPaise, groupName, onCl
           </Button>
           {duplicate.before === "save" ? (
             <Button type="button" onClick={() => save({ evenIfDuplicate: true })}>
-              Save again
+              {original ? "Save anyway" : "Save again"}
             </Button>
           ) : (
             payLink && (
@@ -248,6 +259,13 @@ function SettleForm({ draft, members, meId, payments, owedPaise, groupName, onCl
             />
           </label>
         </div>
+
+        {/* No confirm step: deleting shows an Undo instead. */}
+        {original && (
+          <Button type="button" variant="ghost" className="w-full text-destructive" onClick={() => onDelete(original)}>
+            Delete payment
+          </Button>
+        )}
 
         {upiId && !asking && (
           <section aria-label="Pay with UPI" className="space-y-2 pt-2">
